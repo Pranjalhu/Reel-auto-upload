@@ -1,0 +1,5 @@
+pyrofork==2.3.69
+TgCrypto==1.2.5
+instagrapi==3.2.26
+cryptography>=42
+Pillow>=13,<14
