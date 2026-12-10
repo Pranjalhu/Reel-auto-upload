@@ -94,6 +94,7 @@ HELP = (
     "1️⃣ /add — अपना Instagram अकाउंट जोड़ें (यूज़रनेम/ईमेल/मोबाइल + पासवर्ड)\n"
     "2️⃣ वीडियो भेजें और उसी के <b>कैप्शन</b> में अपना Instagram कैप्शन लिखें\n"
     "3️⃣ बस! वीडियो Reel बनकर अपलोड हो जाएगी और ✅ Done आ जाएगा\n\n"
+    "🍪 /session — पासवर्ड लॉगिन न चले तो Session ID से अकाउंट जोड़ें\n"
     "📋 /accounts — जुड़े हुए अकाउंट देखें / हटाएँ\n"
     "❌ /cancel — चल रहा काम रोकें\n\n"
     "💡 टिप: क्वालिटी के लिए वीडियो को <b>File</b> की तरह भेजें (compress नहीं होगी)।\n"
@@ -132,6 +133,29 @@ async def cmd_add(_, m: Message):
         "📝 अपना Instagram <b>यूज़रनेम</b> या <b>ईमेल</b> या <b>मोबाइल नंबर</b> भेजें:\n\n"
         "(रद्द करने के लिए /cancel)"
     )
+
+
+SESSION_HELP = (
+    "🍪 <b>Session ID से अकाउंट जोड़ें</b>\n\n"
+    "1️⃣ कंप्यूटर के Chrome में instagram.com खोलकर अपने अकाउंट में लॉगिन करें\n"
+    "2️⃣ <b>F12</b> दबाएँ → <b>Application</b> टैब → बाएँ <b>Cookies</b> → https://www.instagram.com\n"
+    "3️⃣ <code>sessionid</code> वाली लाइन की <b>Value</b> पूरी कॉपी करें\n"
+    "4️⃣ वो वैल्यू यहाँ भेज दें (मैसेज तुरंत डिलीट हो जाएगा)\n\n"
+    "⚠️ ब्राउज़र में Instagram से <b>Log out</b> मत करना, वरना ये Session ID बंद हो जाएगी। "
+    "बस टैब बंद कर दें।\n\n"
+    "(रद्द करने के लिए /cancel)"
+)
+
+
+@app.on_message(filters.private & filters.command("session"))
+async def cmd_session(_, m: Message):
+    uid = m.from_user.id
+    db.touch_user(uid, m.from_user.first_name or "")
+    if len(db.list_accounts(uid)) >= MAX_ACCOUNTS_PER_USER:
+        await m.reply_text(f"⚠️ आप ज़्यादा से ज़्यादा {MAX_ACCOUNTS_PER_USER} अकाउंट जोड़ सकते हैं।")
+        return
+    STATE[uid] = {"step": "session"}
+    await m.reply_text(SESSION_HELP, disable_web_page_preview=True)
 
 
 @app.on_message(filters.private & filters.command("accounts"))
@@ -231,6 +255,30 @@ async def on_text(_, m: Message):
             STATE.pop(uid, None)
         return
 
+    if st["step"] == "session":
+        st["step"] = "logging_in"
+        try:
+            await m.delete()
+        except Exception:  # noqa: BLE001
+            pass
+        status = await app.send_message(uid, "⏳ Session ID से लॉगिन हो रहा है...")
+        try:
+            res = await LOOP.run_in_executor(executor, ig.login_session, uid, m.text)
+        except ig.IGError as e:
+            await status.edit_text(str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("session login crash")
+            await status.edit_text(f"❌ लॉगिन नहीं हुआ: {esc(e)}")
+        else:
+            await status.edit_text(
+                f"✅ <b>@{esc(res['username'])}</b> जुड़ गया!\n\n"
+                "अब वीडियो भेजें, उसके कैप्शन में अपना Instagram कैप्शन लिखें — "
+                "वो तुरंत अपलोड हो जाएगी।"
+            )
+        finally:
+            STATE.pop(uid, None)
+        return
+
     if st["step"] == "logging_in":
         await m.reply_text("⏳ लॉगिन चल रहा है, थोड़ा रुकें...")
         return
@@ -260,7 +308,7 @@ video_doc = filters.create(_is_video_doc)
 async def on_video(_, m: Message):
     uid = m.from_user.id
     db.touch_user(uid, m.from_user.first_name or "")
-    if STATE.get(uid, {}).get("step") in ("username", "password", "logging_in"):
+    if STATE.get(uid, {}).get("step") in ("username", "password", "session", "logging_in"):
         await m.reply_text("⚠️ पहले अकाउंट जोड़ना पूरा करें या /cancel करें।")
         return
     if not db.list_accounts(uid):

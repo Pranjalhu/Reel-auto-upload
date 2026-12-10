@@ -12,6 +12,7 @@ from instagrapi.exceptions import (
     BadPassword,
     ChallengeRequired,
     ClientError,
+    ClientNeedsUpgradeError,
     FeedbackRequired,
     LoginRequired,
     PleaseWaitFewMinutes,
@@ -100,10 +101,32 @@ def _friendly(exc: Exception) -> str:
             "⚠️ Instagram ने इस अकाउंट पर अस्थायी रोक लगाई है (action blocked)। "
             "कुछ घंटे बाद कोशिश करें।"
         )
+    if isinstance(exc, ClientNeedsUpgradeError):
+        return (
+            "❌ Instagram ने पासवर्ड वाला लॉगिन मना कर दिया।\n\n"
+            "ये करके देखें:\n"
+            "1️⃣ ईमेल/मोबाइल की जगह <b>यूज़रनेम</b> से /add करें, और पासवर्ड एक बार चेक कर लें\n"
+            "2️⃣ फिर भी न हो तो /session से <b>Session ID</b> वाला लॉगिन करें (ये तरीका पक्का चलता है)"
+        )
     if isinstance(exc, LoginRequired):
         return "❌ अकाउंट का सेशन खत्म हो गया। /accounts से हटाकर दोबारा /add करें।"
     msg = str(exc) or exc.__class__.__name__
     return f"❌ Instagram एरर: {html.escape(msg[:300])}"
+
+
+def _log_caa_reason(cl: Client, exc: Exception) -> None:
+    """needs_upgrade के पीछे छुपा असली CAA कारण लॉग में लिखता है (पासवर्ड/कुकी नहीं)।"""
+    outcome = getattr(exc, "caa_initial_outcome", None)
+    if not isinstance(outcome, dict):
+        return
+    try:
+        markers = cl._caa_result_action_markers(outcome)
+    except Exception:  # noqa: BLE001
+        markers = []
+    log.warning(
+        "CAA detail: logged_in=%s reason=%r markers=%s",
+        outcome.get("logged_in"), outcome.get("reason"), markers[:15],
+    )
 
 
 def login(tg_id: int, username: str, password: str, ask_code: AskCode) -> dict:
@@ -126,11 +149,37 @@ def login(tg_id: int, username: str, password: str, ask_code: AskCode) -> dict:
             info = cl.account_info()
         except Exception as exc:  # noqa: BLE001
             log.warning("login failed for %s: %r", username, exc)
+            _log_caa_reason(cl, exc)
             raise IGError(_friendly(exc)) from exc
 
         real_username = (info.username or username).lower()
         account_id = db.save_account(tg_id, real_username, password, cl.get_settings())
         return {"id": account_id, "username": real_username, "full_name": info.full_name or ""}
+
+
+def login_session(tg_id: int, sessionid: str) -> dict:
+    """ब्राउज़र की sessionid कुकी से लॉगिन (पासवर्ड नहीं चाहिए)।"""
+    sessionid = sessionid.strip().strip('"').strip("'")
+    if sessionid.lower().startswith("sessionid="):
+        sessionid = sessionid.split("=", 1)[1]
+    sessionid = sessionid.split(";")[0].strip()
+    if len(sessionid) < 30 or not sessionid.split("%3A")[0].split(":")[0].isdigit():
+        raise IGError("❌ ये Session ID सही नहीं लग रही। पूरी <code>sessionid</code> वैल्यू कॉपी करके भेजें।")
+    sessionid = sessionid.replace("%3A", ":")
+    cl = _new_client(None, None)
+    try:
+        cl.login_by_sessionid(sessionid)
+        info = cl.account_info()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("session login failed: %r", exc)
+        raise IGError(
+            "❌ इस Session ID से लॉगिन नहीं हुआ (शायद पुरानी/लॉगआउट हो चुकी)। "
+            "ब्राउज़र में दोबारा लॉगिन करके नई Session ID भेजें।"
+        ) from exc
+    username = (info.username or "").lower()
+    with _lock_for((tg_id, username)):
+        account_id = db.save_account(tg_id, username, "", cl.get_settings())
+    return {"id": account_id, "username": username, "full_name": info.full_name or ""}
 
 
 def _probe(path: Path) -> dict:
@@ -207,8 +256,10 @@ def upload_reel(tg_id: int, account_id: int, video: Path, thumb: Path, caption: 
         cl = _new_client(acc["settings"], ask_code)
         try:
             # सेव सेशन से लॉगिन; अगर सेशन खत्म तो पासवर्ड से दोबारा लॉगिन
+            # (Session ID वाले अकाउंट में पासवर्ड नहीं होता — सीधे सेव सेशन से अपलोड)
             try:
-                cl.login(acc["username"], acc["password"])
+                if acc["password"]:
+                    cl.login(acc["username"], acc["password"])
             except TwoFactorRequired:
                 code = ask_code(
                     f"🔐 @{acc['username']} के लिए Instagram दोबारा 2FA कोड माँग रहा है। कोड भेजें:"
@@ -237,4 +288,4 @@ def upload_reel(tg_id: int, account_id: int, video: Path, thumb: Path, caption: 
         }
 
 
-__all__ = ["IGError", "login", "prepare_video", "upload_reel", "ClientError"]
+__all__ = ["IGError", "login", "login_session", "prepare_video", "upload_reel", "ClientError"]
