@@ -100,7 +100,7 @@ async def send(chat_id: int, text: str, markup=None):
 
 
 def home_btn():
-    return Btn("🏠 मेन्यू", callback_data="menu")
+    return Btn("🏠 Menu", callback_data="menu")
 
 
 def pager(prefix: str, page: int, total: int, per: int = PAGE) -> list:
@@ -126,7 +126,7 @@ def make_ask_code(tg_id: int):
             code = fut.result(timeout=CODE_TIMEOUT)
             return "".join(ch for ch in code if ch.isalnum())
         except concurrent.futures.TimeoutError:
-            asyncio.run_coroutine_threadsafe(send(tg_id, "⌛ कोड का समय खत्म हो गया।"), LOOP)
+            asyncio.run_coroutine_threadsafe(send(tg_id, "⌛ Code timed out."), LOOP)
             return ""
         finally:
             if CODE_WAITERS.get(tg_id) is fut:
@@ -145,36 +145,36 @@ def menu_view(uid: int):
     t = db.totals(uid)
     lines = [
         ui.title("🎬", "REEL UPLOAD BOT"),
-        f"👤 अकाउंट: <b>{len(accs)}</b>" + (f"   🔴 <b>{bad}</b> को लॉगिन चाहिए" if bad else ""),
-        f"⏳ Queue में: <b>{pending}</b> अपलोड",
-        f"👁 कुल Views: <b>{num(t['views'])}</b>   🎬 Reels: <b>{t['reels']}</b>",
+        f"👤 Accounts: <b>{len(accs)}</b>" + (f"   🔴 <b>{bad}</b> need login" if bad else ""),
+        f"⏳ In queue: <b>{pending}</b> uploads",
+        f"👁 Total views: <b>{num(t['views'])}</b>   🎬 Reels: <b>{t['reels']}</b>",
         "",
-        "👇 नीचे से चुनें",
+        "👇 Choose an option below",
     ]
     kb = Kb([
-        [Btn("🚀 नया अपलोड", callback_data="up:new")],
-        [Btn("📊 डैशबोर्ड", callback_data="dash:0"), Btn("👤 अकाउंट्स", callback_data="accs:0")],
-        [Btn("📦 अपलोड स्टेटस", callback_data="queue"), Btn("❓ मदद", callback_data="help")],
+        [Btn("🚀 New Upload", callback_data="up:new")],
+        [Btn("📊 Dashboard", callback_data="dash:0"), Btn("👤 Accounts", callback_data="accs:0")],
+        [Btn("📦 Upload Status", callback_data="queue"), Btn("❓ Help", callback_data="help")],
     ])
     return "\n".join(lines), kb
 
 
 HELP = (
     ui.title("❓", "HOW TO USE") + "\n"
-    "<b>① अकाउंट जोड़ें</b>\n"
-    "👤 अकाउंट्स → 🍪 Session ID से जोड़ें (सबसे भरोसेमंद) या 🔑 पासवर्ड से।\n\n"
-    "<b>② अपलोड</b>\n"
-    "🚀 नया अपलोड → अकाउंट टिक करें (चुनाव याद रहता है) → कैप्शन भेजें → "
-    "जितनी चाहें वीडियो एक साथ भेजें → 🚀 अपलोड शुरू करें।\n"
-    f"हर वीडियो हर चुने अकाउंट पर जाएगी, एक अकाउंट पर दो अपलोड के बीच ~{UPLOAD_GAP_SECONDS} सेकंड का गैप।\n\n"
+    "<b>① Add accounts</b>\n"
+    "👤 Accounts → 🍪 Add with Session ID (most reliable) or 🔑 with password.\n\n"
+    "<b>② Upload</b>\n"
+    "🚀 New Upload → tick accounts (your selection is remembered) → send caption → "
+    "send as many videos as you like → 🚀 Start Upload.\n"
+    f"Every video goes to every selected account, with a ~{UPLOAD_GAP_SECONDS} sec gap between two uploads on the same account.\n\n"
     "<b>③ Views</b>\n"
-    "📊 डैशबोर्ड → 🔄 रिफ्रेश। किसी अकाउंट पर टैप करें तो उसकी हर Reel के views और Instagram लिंक दिखेंगे।\n\n"
-    "<b>④ बायो</b>\n"
-    "अकाउंट खोलें → ✏️ बायो बदलें, या 👤 अकाउंट्स → ✏️ सभी का बायो।\n\n"
+    "📊 Dashboard → 🔄 Refresh. Tap an account to see the views and Instagram link of each of its Reels.\n\n"
+    "<b>④ Bio</b>\n"
+    "Open an account → ✏️ Change Bio, or 👤 Accounts → ✏️ Change All Bios.\n\n"
     f"{THIN}\n"
-    "🛡 अपलोड कभी बीच में नहीं रुकता — फेल हो तो अपने आप दोबारा कोशिश, "
-    "बॉट रीस्टार्ट हो तो वहीं से आगे। किसी अकाउंट का सेशन खत्म हो तो बस उसी को दोबारा लॉगिन करें, बाकी चलते रहेंगे।\n"
-    "💡 क्वालिटी के लिए वीडियो <b>File</b> की तरह भेजें।"
+    "🛡 Uploads never stop midway — failures are retried automatically, "
+    "and after a bot restart it continues where it left off. If an account's session expires, just log that one in again; the rest keep running.\n"
+    "💡 For best quality, send videos as a <b>File</b>."
 )
 
 
@@ -218,25 +218,25 @@ async def cmd_cancel(_, m: Message):
     if fut and not fut.done():
         fut.set_result("")
     drop_draft(uid)
-    await m.reply_text("❌ रद्द कर दिया।", reply_markup=Kb([[home_btn()]]))
+    await m.reply_text("❌ Cancelled.", reply_markup=Kb([[home_btn()]]))
 
 
 # ═════════════════════════ अकाउंट जोड़ना ═════════════════════════
 
 SESSION_HELP = (
     ui.title("🍪", "ADD WITH SESSION ID") + "\n"
-    "1️⃣ Firefox में instagram.com पर अकाउंट में लॉगिन करें\n"
-    "2️⃣ मेन्यू ⋮ → Extensions → <b>Cookie-Editor</b> खोलें\n"
-    "3️⃣ <code>sessionid</code> पर टैप करके उसकी <b>Value</b> पूरी कॉपी करें\n"
-    "4️⃣ वो वैल्यू यहाँ भेज दें (मैसेज तुरंत डिलीट हो जाएगा)\n\n"
-    "⚠️ उसके बाद ब्राउज़र में Instagram से <b>Log out</b> मत करना।\n"
-    "एक से ज़्यादा अकाउंट हों तो हर अकाउंट के लिए यही दोहराएँ।\n\n"
-    "(रद्द करने के लिए /cancel)"
+    "1️⃣ In Firefox, log in to your account on instagram.com\n"
+    "2️⃣ Menu ⋮ → Extensions → open <b>Cookie-Editor</b>\n"
+    "3️⃣ Tap <code>sessionid</code> and copy its full <b>Value</b>\n"
+    "4️⃣ Send that value here (the message is deleted instantly)\n\n"
+    "⚠️ After that, do not <b>Log out</b> of Instagram in the browser.\n"
+    "For more accounts, repeat this for each one.\n\n"
+    "(/cancel to cancel)"
 )
 PASSWORD_HELP = (
     ui.title("🔑", "ADD WITH PASSWORD") + "\n"
-    "अपना Instagram <b>यूज़रनेम</b> या <b>ईमेल</b> या <b>मोबाइल नंबर</b> भेजें:\n\n"
-    "(रद्द करने के लिए /cancel)"
+    "Send your Instagram <b>username</b>, <b>email</b> or <b>mobile number</b>:\n\n"
+    "(/cancel to cancel)"
 )
 
 
@@ -269,13 +269,13 @@ async def cb_add(_, q: CallbackQuery):
 
 def added_view(res: dict):
     text = (
-        f"✅ <b>@{esc(res['username'])}</b> जुड़ गया!\n{LINE}\n"
+        f"✅ <b>@{esc(res['username'])}</b> added!\n{LINE}\n"
         f"🔗 <a href=\"{ui.profile_url(res['username'])}\">instagram.com/{esc(res['username'])}</a>\n\n"
-        "अब 🚀 नया अपलोड दबाएँ, या और अकाउंट जोड़ें।"
+        "Now tap 🚀 New Upload, or add more accounts."
     )
     kb = Kb([
-        [Btn("🚀 नया अपलोड", callback_data="up:new")],
-        [Btn("➕ और अकाउंट", callback_data="add:sess"), home_btn()],
+        [Btn("🚀 New Upload", callback_data="up:new")],
+        [Btn("➕ Add Another", callback_data="add:sess"), home_btn()],
     ])
     return text, kb
 
@@ -287,7 +287,7 @@ async def _do_login(uid: int, status: Message, fn, *args):
         await safe_edit(status, str(e), Kb([[home_btn()]]))
     except Exception as e:  # noqa: BLE001
         log.exception("login crash")
-        await safe_edit(status, f"❌ लॉगिन नहीं हुआ: {esc(e)}", Kb([[home_btn()]]))
+        await safe_edit(status, f"❌ Login failed: {esc(e)}", Kb([[home_btn()]]))
     else:
         text, kb = added_view(res)
         await safe_edit(status, text, kb)
@@ -305,7 +305,7 @@ async def on_text(_, m: Message):
     fut = CODE_WAITERS.get(uid)
     if fut and not fut.done():
         fut.set_result(text)
-        await m.reply_text("⏳ कोड चेक हो रहा है...")
+        await m.reply_text("⏳ Checking code...")
         return
 
     st = STATE.get(uid)
@@ -314,30 +314,30 @@ async def on_text(_, m: Message):
         if step == "username":
             st["username"] = text.lstrip("@")
             st["step"] = "password"
-            await m.reply_text("🔑 अब <b>पासवर्ड</b> भेजें (मैसेज तुरंत डिलीट कर दिया जाएगा):")
+            await m.reply_text("🔑 Now send the <b>password</b> (the message will be deleted instantly):")
             return
         if step == "password":
             st["step"] = "busy"
             username, password = st["username"], m.text
             await _try_delete(m)
-            status = await send(uid, f"⏳ @{esc(username)} में लॉगिन हो रहा है...")
+            status = await send(uid, f"⏳ Logging in to @{esc(username)}...")
             await _do_login(uid, status, ig.login, uid, username, password, make_ask_code(uid))
             return
         if step == "session":
             st["step"] = "busy"
             await _try_delete(m)
-            status = await send(uid, "⏳ Session ID से लॉगिन हो रहा है...")
+            status = await send(uid, "⏳ Logging in with Session ID...")
             await _do_login(uid, status, ig.login_session, uid, m.text)
             return
         if step == "bio":
             if len(m.text) > 150:
-                await m.reply_text(f"⚠️ बायो 150 अक्षर तक ही हो सकता है (अभी {len(m.text)})। छोटा करके भेजें:")
+                await m.reply_text(f"⚠️ Bio can be up to 150 characters (now {len(m.text)}). Send a shorter one:")
                 return
             STATE.pop(uid, None)
             await run_bio(uid, st["ids"], m.text)
             return
         if step == "busy":
-            await m.reply_text("⏳ काम चल रहा है, थोड़ा रुकें...")
+            await m.reply_text("⏳ Working on it, please wait...")
             return
 
     d = DRAFTS.get(uid)
@@ -347,7 +347,7 @@ async def on_text(_, m: Message):
         await show_draft(uid, resend=True)
         return
     if d and d["step"] == "videos":
-        await m.reply_text("🎬 अब वीडियो भेजें, या नीचे 🚀 अपलोड शुरू करें दबाएँ।")
+        await m.reply_text("🎬 Send videos now, or tap 🚀 Start Upload below.")
         return
 
     text_, kb = menu_view(uid)
@@ -395,9 +395,9 @@ def videos_line(d: dict) -> str:
                 and v["task"].exception() is None)
     bad = sum(1 for v in d["videos"] if v["task"].done() and (v["task"].cancelled()
               or v["task"].exception() is not None))
-    s = f"🎬 वीडियो: <b>{n}</b>"
+    s = f"🎬 Videos: <b>{n}</b>"
     if n:
-        s += f"   ✅ तैयार {ready}"
+        s += f"   ✅ Ready {ready}"
         if n - ready - bad:
             s += f"   ⏳ {n - ready - bad}"
         if bad:
@@ -414,10 +414,10 @@ def draft_view(uid: int):
     if d["step"] == "select":
         text = (
             ui.title("🚀", "NEW UPLOAD") + "\n"
-            "<b>Step 1/3 · अकाउंट चुनें</b>\n"
-            f"✅ चुने गए: <b>{len(sel)}</b> / {len(accs)}\n"
+            "<b>Step 1/3 · Select accounts</b>\n"
+            f"✅ Selected: <b>{len(sel)}</b> / {len(accs)}\n"
             + (videos_line(d) + "\n" if d["videos"] else "")
-            + "\nजिन अकाउंट पर अपलोड करना है उन्हें टिक करें। ये चुनाव अगली बार के लिए भी याद रहेगा।"
+            + "\nTick the accounts to upload to. Your selection is remembered for next time."
         )
         rows = []
         page = d["page"]
@@ -432,33 +432,33 @@ def draft_view(uid: int):
         nav = pager("sel:p", page, len(accs))
         if nav:
             rows.append(nav)
-        rows.append([Btn("☑️ सभी चुनें", callback_data="sel:all"),
-                     Btn("✖️ कोई नहीं", callback_data="sel:none")])
-        rows.append([Btn(f"➡️ आगे — कैप्शन ({len(sel)})", callback_data="sel:next")])
-        rows.append([Btn("❌ रद्द करें", callback_data="dr:cancel")])
+        rows.append([Btn("☑️ Select All", callback_data="sel:all"),
+                     Btn("✖️ Clear", callback_data="sel:none")])
+        rows.append([Btn(f"➡️ Next — Caption ({len(sel)})", callback_data="sel:next")])
+        rows.append([Btn("❌ Cancel", callback_data="dr:cancel")])
         if not accs:
-            text = (ui.title("🚀", "NEW UPLOAD") + "\n📭 अभी कोई अकाउंट नहीं जुड़ा है। पहले अकाउंट जोड़ें 👇")
-            rows = [[Btn("🍪 Session ID से जोड़ें", callback_data="add:sess")],
-                    [Btn("🔑 पासवर्ड से जोड़ें", callback_data="add:pw")], [home_btn()]]
+            text = (ui.title("🚀", "NEW UPLOAD") + "\n📭 No accounts added yet. Add an account first 👇")
+            rows = [[Btn("🍪 Add with Session ID", callback_data="add:sess")],
+                    [Btn("🔑 Add with Password", callback_data="add:pw")], [home_btn()]]
         return text, Kb(rows)
 
     if d["step"] == "caption":
         last = db.get_last_caption(uid)
         text = (
             ui.title("🚀", "NEW UPLOAD") + "\n"
-            "<b>Step 2/3 · कैप्शन</b>\n"
-            f"👤 अकाउंट: <b>{len(sel)}</b>\n"
+            "<b>Step 2/3 · Caption</b>\n"
+            f"👤 Accounts: <b>{len(sel)}</b>\n"
             + (videos_line(d) + "\n" if d["videos"] else "")
-            + "\n✍️ अब अपना <b>कैप्शन टाइप करके भेजें</b> 👇\n"
-            "इस बार की सारी वीडियो पर यही कैप्शन लगेगा।"
+            + "\n✍️ Now <b>type and send your caption</b> 👇\n"
+            "This caption will be used on all videos in this upload."
         )
         rows = []
         if last:
             preview = last if len(last) <= 120 else last[:117] + "..."
-            text += f"\n\n♻️ <b>पिछला कैप्शन:</b>\n<blockquote>{esc(preview)}</blockquote>"
-            rows.append([Btn("♻️ पिछला कैप्शन लगाएँ", callback_data="cap:last")])
-        rows.append([Btn("⏭ बिना कैप्शन", callback_data="cap:none")])
-        rows.append([Btn("⬅️ वापस", callback_data="cap:back"), Btn("❌ रद्द", callback_data="dr:cancel")])
+            text += f"\n\n♻️ <b>Last caption:</b>\n<blockquote>{esc(preview)}</blockquote>"
+            rows.append([Btn("♻️ Use Last Caption", callback_data="cap:last")])
+        rows.append([Btn("⏭ No Caption", callback_data="cap:none")])
+        rows.append([Btn("⬅️ Back", callback_data="cap:back"), Btn("❌ Cancel", callback_data="dr:cancel")])
         return text, Kb(rows)
 
     # videos
@@ -468,20 +468,20 @@ def draft_view(uid: int):
     total = n * len(sel)
     text = (
         ui.title("🚀", "NEW UPLOAD") + "\n"
-        "<b>Step 3/3 · वीडियो भेजें</b>\n"
-        f"👤 अकाउंट: <b>{len(sel)}</b>\n"
+        "<b>Step 3/3 · Send videos</b>\n"
+        f"👤 Accounts: <b>{len(sel)}</b>\n"
         f"{videos_line(d)}\n"
-        f"📝 कैप्शन:\n<blockquote>{esc(cap_prev) if cap else '<i>(बिना कैप्शन)</i>'}</blockquote>\n"
-        "📤 एक साथ जितनी चाहें वीडियो भेजें, फिर नीचे 🚀 दबाएँ।"
+        f"📝 Caption:\n<blockquote>{esc(cap_prev) if cap else '<i>(no caption)</i>'}</blockquote>\n"
+        "📤 Send as many videos as you like, then tap 🚀 below."
     )
     if n:
-        text += f"\n\n🧮 कुल अपलोड: <b>{n} × {len(sel)} = {total}</b>"
+        text += f"\n\n🧮 Total uploads: <b>{n} × {len(sel)} = {total}</b>"
     rows = []
     if n:
-        rows.append([Btn(f"🚀 अपलोड शुरू करें ({total})", callback_data="dr:start")])
-    rows.append([Btn("✏️ कैप्शन बदलें", callback_data="cap:edit"),
-                 Btn("👤 अकाउंट बदलें", callback_data="cap:back")])
-    rows.append([Btn("❌ रद्द करें", callback_data="dr:cancel")])
+        rows.append([Btn(f"🚀 Start Upload ({total})", callback_data="dr:start")])
+    rows.append([Btn("✏️ Edit Caption", callback_data="cap:edit"),
+                 Btn("👤 Change Accounts", callback_data="cap:back")])
+    rows.append([Btn("❌ Cancel", callback_data="dr:cancel")])
     return text, Kb(rows)
 
 
@@ -539,7 +539,7 @@ async def cb_select(_, q: CallbackQuery):
     uid = q.from_user.id
     d = DRAFTS.get(uid)
     if not d or d["step"] != "select":
-        await q.answer("ये पैनल पुराना है — 🚀 नया अपलोड दबाएँ", show_alert=True)
+        await q.answer("This panel is old — tap 🚀 New Upload", show_alert=True)
         return
     action, arg = q.matches[0].group(1), q.matches[0].group(2)
     accs = db.list_accounts(uid)
@@ -552,17 +552,17 @@ async def cb_select(_, q: CallbackQuery):
         await q.answer()
     elif action == "all":
         d["selected"] = {a["id"] for a in accs}
-        await q.answer(f"☑️ सभी {len(accs)} अकाउंट चुने गए")
+        await q.answer(f"☑️ All {len(accs)} accounts selected")
     elif action == "none":
         d["selected"] = set()
-        await q.answer("✖️ सब हटा दिए")
+        await q.answer("✖️ Selection cleared")
     elif action == "next":
         if not d["selected"]:
-            await q.answer("⚠️ कम से कम एक अकाउंट चुनें", show_alert=True)
+            await q.answer("⚠️ Select at least one account", show_alert=True)
             return
         db.set_selected(uid, list(d["selected"]))
         d["step"] = "caption"
-        await q.answer("✅ चुनाव सेव हो गया")
+        await q.answer("✅ Selection saved")
     await show_draft(uid, msg=q.message)
 
 
@@ -571,7 +571,7 @@ async def cb_caption(_, q: CallbackQuery):
     uid = q.from_user.id
     d = DRAFTS.get(uid)
     if not d:
-        await q.answer("ये पैनल पुराना है — 🚀 नया अपलोड दबाएँ", show_alert=True)
+        await q.answer("This panel is old — tap 🚀 New Upload", show_alert=True)
         return
     action = q.matches[0].group(1)
     await q.answer()
@@ -593,17 +593,17 @@ async def cb_draft(_, q: CallbackQuery):
     uid = q.from_user.id
     d = DRAFTS.get(uid)
     if not d:
-        await q.answer("ये पैनल पुराना है", show_alert=True)
+        await q.answer("This panel is old", show_alert=True)
         return
     if q.matches[0].group(1) == "cancel":
         drop_draft(uid)
-        await q.answer("❌ रद्द")
-        await safe_edit(q.message, "❌ नया अपलोड रद्द कर दिया।", Kb([[home_btn()]]))
+        await q.answer("❌ Cancelled")
+        await safe_edit(q.message, "❌ New upload cancelled.", Kb([[home_btn()]]))
         return
     if not d["videos"] or not d["selected"]:
-        await q.answer("⚠️ पहले वीडियो भेजें", show_alert=True)
+        await q.answer("⚠️ Send videos first", show_alert=True)
         return
-    await q.answer("🚀 शुरू हो रहा है...")
+    await q.answer("🚀 Starting...")
     DRAFTS.pop(uid, None)  # अब नई वीडियो नया draft बनाएँगी
     if d["redraw"] and not d["redraw"].done():
         d["redraw"].cancel()
@@ -625,7 +625,7 @@ async def on_video(_, m: Message):
     uid = m.from_user.id
     db.touch_user(uid, m.from_user.first_name or "")
     if STATE.get(uid, {}).get("step") in ("username", "password", "session", "busy"):
-        await m.reply_text("⚠️ पहले अकाउंट जोड़ना पूरा करें या /cancel करें।")
+        await m.reply_text("⚠️ Finish adding the account first, or /cancel.")
         return
 
     d = DRAFTS.get(uid)
@@ -667,7 +667,7 @@ async def _download_and_prepare(m: Message, folder: Path, idx: int) -> tuple[str
 
 async def start_batch(uid: int, d: dict, panel: Message):
     n = len(d["videos"])
-    await safe_edit(panel, f"⏳ वीडियो तैयार हो रही हैं... (0/{n})")
+    await safe_edit(panel, f"⏳ Preparing videos... (0/{n})")
     files, errors = [], 0
     for i, v in enumerate(d["videos"], 1):
         try:
@@ -676,9 +676,9 @@ async def start_batch(uid: int, d: dict, panel: Message):
             errors += 1
             log.warning("video prep failed: %r", e)
         if i % 3 == 0 or i == n:
-            await safe_edit(panel, f"⏳ वीडियो तैयार हो रही हैं... ({i}/{n})")
+            await safe_edit(panel, f"⏳ Preparing videos... ({i}/{n})")
     if not files:
-        await safe_edit(panel, "❌ कोई भी वीडियो तैयार नहीं हो पाई। दोबारा भेजें।", Kb([[home_btn()]]))
+        await safe_edit(panel, "❌ None of the videos could be prepared. Please send them again.", Kb([[home_btn()]]))
         shutil.rmtree(MEDIA_DIR / f"d{d['id']}", ignore_errors=True)
         return
 
@@ -697,7 +697,7 @@ async def start_batch(uid: int, d: dict, panel: Message):
     if caption:
         db.set_last_caption(uid, caption)
 
-    note = f"\n⚠️ {errors} वीडियो खराब थी, उसे छोड़ दिया।" if errors else ""
+    note = f"\n⚠️ {errors} video(s) were damaged and skipped." if errors else ""
     text, kb = batch_view(batch_id)
     msg = await safe_edit(panel, text + note, kb) or await send(uid, text + note, kb)
     db.set_batch_message(batch_id, msg.chat.id, msg.id)
@@ -717,44 +717,44 @@ def batch_view(batch_id: int):
     head = "✅" if finished and s["failed"] == 0 else ("⚠️" if finished else "🚀")
     lines = [
         ui.title(head, f"UPLOAD #{batch_id}"),
-        f"🎬 वीडियो: <b>{s['videos']}</b>   👤 अकाउंट: <b>{s['accounts']}</b>",
-        f"📝 <i>{esc(cap_prev) if cap else '(बिना कैप्शन)'}</i>",
+        f"🎬 Videos: <b>{s['videos']}</b>   👤 Accounts: <b>{s['accounts']}</b>",
+        f"📝 <i>{esc(cap_prev) if cap else '(no caption)'}</i>",
         THIN,
-        f"✅ अपलोड हुईं: <b>{s['done']}</b> / {s['total'] - s['cancelled']}",
+        f"✅ Uploaded: <b>{s['done']}</b> / {s['total'] - s['cancelled']}",
     ]
     if left:
-        lines.append(f"⏳ बाकी: <b>{left}</b>" + (f"   ⚡ अभी चल रहे: {s['running']}" if s["running"] else ""))
+        lines.append(f"⏳ Remaining: <b>{left}</b>" + (f"   ⚡ Running now: {s['running']}" if s["running"] else ""))
     if s["waiting_login"]:
-        lines.append(f"🔴 लॉगिन के इंतज़ार में: <b>{s['waiting_login']}</b>")
+        lines.append(f"🔴 Waiting for login: <b>{s['waiting_login']}</b>")
     if s["failed"]:
-        lines.append(f"❌ फेल: <b>{s['failed']}</b>")
+        lines.append(f"❌ Failed: <b>{s['failed']}</b>")
     if s["cancelled"]:
-        lines.append(f"⏹ रोके गए: {s['cancelled']}")
+        lines.append(f"⏹ Stopped: {s['cancelled']}")
     lines.append(ui.bar(s["done"], max(1, s["total"] - s["cancelled"])))
     if s["pending"] + s["running"]:
         per_acc = max(1, min(MAX_PARALLEL_UPLOADS, s["accounts"]))
         eta = (s["pending"] + s["running"]) * (UPLOAD_GAP_SECONDS + 30) / per_acc
-        lines.append(f"⏱ अनुमानित समय: {ui.duration(int(eta))}")
+        lines.append(f"⏱ Estimated time: {ui.duration(int(eta))}")
     elif left:
-        lines.append("⏸ बाकी अपलोड अकाउंट के दोबारा लॉगिन का इंतज़ार कर रहे हैं")
+        lines.append("⏸ Remaining uploads are waiting for the account to log in again")
     else:
         lines.append("")
-        lines.append("✅ <b>Done!</b> आपकी वीडियो अपलोड हो गई है 🎉" if s["failed"] == 0
-                     else "⚠️ कुछ अपलोड फेल हुए — 🔁 दबाकर दोबारा भेज सकते हैं")
+        lines.append("✅ <b>Done!</b> Your videos have been uploaded 🎉" if s["failed"] == 0
+                     else "⚠️ Some uploads failed — tap 🔁 to retry them")
 
-    rows = [[Btn("🔄 रिफ्रेश", callback_data=f"bt:r:{batch_id}"),
-             Btn("📋 अकाउंट वाइज़", callback_data=f"bt:d:{batch_id}")]]
+    rows = [[Btn("🔄 Refresh", callback_data=f"bt:r:{batch_id}"),
+             Btn("📋 Per Account", callback_data=f"bt:d:{batch_id}")]]
     if left:
-        rows.append([Btn("⏹ बाकी अपलोड रोकें", callback_data=f"bt:x:{batch_id}")])
+        rows.append([Btn("⏹ Stop Remaining", callback_data=f"bt:x:{batch_id}")])
     if s["failed"]:
-        rows.append([Btn(f"🔁 फेल वाले दोबारा ({s['failed']})", callback_data=f"bt:y:{batch_id}")])
-    rows.append([Btn("📊 डैशबोर्ड", callback_data="dash:0"), home_btn()])
+        rows.append([Btn(f"🔁 Retry Failed ({s['failed']})", callback_data=f"bt:y:{batch_id}")])
+    rows.append([Btn("📊 Dashboard", callback_data="dash:0"), home_btn()])
     return "\n".join(lines), Kb(rows)
 
 
 def batch_detail_view(batch_id: int):
     rows_ = db.batch_account_summary(batch_id)
-    lines = [ui.title("📋", f"UPLOAD #{batch_id}"), "<b>अकाउंट वाइज़ स्टेटस</b>", ""]
+    lines = [ui.title("📋", f"UPLOAD #{batch_id}"), "<b>Status per account</b>", ""]
     for r in rows_:
         icon = "✅" if not r["left_"] and not r["failed"] else ("❌" if r["failed"] and not r["left_"] else "⏳")
         lines.append(
@@ -764,7 +764,7 @@ def batch_detail_view(batch_id: int):
         if r["failed"] and r["error"]:
             err = r["error"] if len(r["error"]) <= 120 else r["error"][:117] + "..."
             lines.append(f"     └ <i>{esc(_strip_tags(err))}</i>")
-    kb = Kb([[Btn("⬅️ वापस", callback_data=f"bt:r:{batch_id}"), home_btn()]])
+    kb = Kb([[Btn("⬅️ Back", callback_data=f"bt:r:{batch_id}"), home_btn()]])
     return "\n".join(lines), kb
 
 
@@ -779,7 +779,7 @@ async def cb_batch(_, q: CallbackQuery):
     action, bid = q.matches[0].group(1), int(q.matches[0].group(2))
     b = db.get_batch(bid)
     if not b or b["tg_id"] != uid:
-        await q.answer("ये अपलोड नहीं मिला", show_alert=True)
+        await q.answer("Upload not found", show_alert=True)
         return
     if action == "d":
         await q.answer()
@@ -788,13 +788,13 @@ async def cb_batch(_, q: CallbackQuery):
         return
     if action == "x":
         n = db.cancel_batch(bid, uid)
-        await q.answer(f"⏹ {n} बाकी अपलोड रोक दिए", show_alert=True)
+        await q.answer(f"⏹ Stopped {n} remaining uploads", show_alert=True)
         DIRTY_BATCHES.add(bid)
     elif action == "y":
         n = db.retry_failed(bid, uid)
-        await q.answer(f"🔁 {n} अपलोड दोबारा queue में", show_alert=True)
+        await q.answer(f"🔁 {n} uploads added back to the queue", show_alert=True)
     else:
-        await q.answer("🔄 अपडेट")
+        await q.answer("🔄 Updated")
     text, kb = batch_view(bid)
     await safe_edit(q.message, text, kb)
 
@@ -808,21 +808,21 @@ async def cb_queue(_, q: CallbackQuery):
     lines = [ui.title("📦", "UPLOAD STATUS")]
     rows = []
     if not batches and not recent:
-        lines.append("अभी कोई अपलोड नहीं है। 🚀 नया अपलोड से शुरू करें।")
+        lines.append("No uploads yet. Start with 🚀 New Upload.")
     if batches:
-        lines.append("<b>⏳ चल रहे</b>")
+        lines.append("<b>⏳ In progress</b>")
         for b in batches:
             s = db.batch_stats(b["id"])
             lines.append(f"#{b['id']}  {ui.bar(s['done'], max(1, s['total'] - s['cancelled']), 8)}  "
                          f"({s['done']}/{s['total'] - s['cancelled']})")
-            rows.append([Btn(f"🚀 #{b['id']} खोलें", callback_data=f"bt:r:{b['id']}")])
+            rows.append([Btn(f"🚀 Open #{b['id']}", callback_data=f"bt:r:{b['id']}")])
     if recent:
-        lines.append("\n<b>✅ हाल के पूरे</b>")
+        lines.append("\n<b>✅ Recently completed</b>")
         for b in recent:
             s = db.batch_stats(b["id"])
             lines.append(f"#{b['id']}  ✅ {s['done']}  ❌ {s['failed']}  · {ui.ago(b['created'])}")
-            rows.append([Btn(f"📋 #{b['id']} देखें", callback_data=f"bt:r:{b['id']}")])
-    rows.append([Btn("🔄 रिफ्रेश", callback_data="queue"), home_btn()])
+            rows.append([Btn(f"📋 View #{b['id']}", callback_data=f"bt:r:{b['id']}")])
+    rows.append([Btn("🔄 Refresh", callback_data="queue"), home_btn()])
     await safe_edit(q.message, "\n".join(lines), Kb(rows))
 
 
@@ -903,13 +903,13 @@ async def _alert_login(acc_id: int, tg_id: int, reason: str):
     name = acc["ig_username"] if acc else "?"
     text = (
         ui.title("🔴", "LOGIN NEEDED") + "\n"
-        f"<b>@{esc(name)}</b> का सेशन खत्म हो गया / Instagram ने वेरिफिकेशन माँगा।\n\n"
+        f"The session for <b>@{esc(name)}</b> has expired / Instagram asked for verification.\n\n"
         f"<i>{esc(_strip_tags(reason))[:300]}</i>\n\n"
-        "⏸ इस अकाउंट के अपलोड रुके हैं (बाकी अकाउंट चलते रहेंगे)।\n"
-        "दोबारा लॉगिन करते ही ये अपने आप फिर से शुरू हो जाएँगे 👇"
+        "⏸ Uploads for this account are paused (other accounts keep running).\n"
+        "They will resume automatically as soon as you log in again 👇"
     )
-    kb = Kb([[Btn("🍪 Session ID से लॉगिन", callback_data="add:sess")],
-             [Btn("🔑 पासवर्ड से लॉगिन", callback_data="add:pw")]])
+    kb = Kb([[Btn("🍪 Log in with Session ID", callback_data="add:sess")],
+             [Btn("🔑 Log in with Password", callback_data="add:pw")]])
     try:
         await send(tg_id, text, kb)
     except Exception:  # noqa: BLE001
@@ -950,16 +950,16 @@ async def _refresh_batch_message(bid: int):
     if left == 0 and db.mark_batch_finished(bid):
         ok = s["done"]
         if s["failed"] == 0:
-            head = "✅ <b>Done!</b> आपकी वीडियो अपलोड हो गई है 🎉"
+            head = "✅ <b>Done!</b> Your videos have been uploaded 🎉"
         else:
-            head = f"⚠️ <b>अपलोड पूरा</b> — {s['failed']} फेल हुए"
+            head = f"⚠️ <b>Upload finished</b> — {s['failed']} failed"
         msg = (
             f"{head}\n{LINE}\n"
-            f"🚀 अपलोड #{bid}\n"
-            f"🎬 {s['videos']} वीडियो × 👤 {s['accounts']} अकाउंट\n"
-            f"✅ {ok} सफल" + (f"   ❌ {s['failed']} फेल" if s["failed"] else "")
+            f"🚀 Upload #{bid}\n"
+            f"🎬 {s['videos']} videos × 👤 {s['accounts']} accounts\n"
+            f"✅ {ok} successful" + (f"   ❌ {s['failed']} failed" if s["failed"] else "")
         )
-        kb2 = Kb([[Btn("📋 डिटेल", callback_data=f"bt:d:{bid}"), Btn("📊 डैशबोर्ड", callback_data="dash:0")]])
+        kb2 = Kb([[Btn("📋 Details", callback_data=f"bt:d:{bid}"), Btn("📊 Dashboard", callback_data="dash:0")]])
         try:
             await send(b["tg_id"], msg, kb2)
         except Exception:  # noqa: BLE001
@@ -995,16 +995,16 @@ def dashboard_view(uid: int, page: int = 0):
     t = db.totals(uid)
     lines = [
         ui.title("📊", "DASHBOARD"),
-        f"👁 कुल Views: <b>{num(t['views'])}</b>",
-        f"🎬 कुल Reels: <b>{t['reels']}</b>   👤 अकाउंट: <b>{len(accs)}</b>",
-        f"📤 पिछले 24 घंटे में अपलोड: <b>{t['uploads_24h']}</b>",
-        f"🕒 Views अपडेट: {ui.ago(t['newest'])}",
+        f"👁 Total views: <b>{num(t['views'])}</b>",
+        f"🎬 Total Reels: <b>{t['reels']}</b>   👤 Accounts: <b>{len(accs)}</b>",
+        f"📤 Uploads in last 24h: <b>{t['uploads_24h']}</b>",
+        f"🕒 Views updated: {ui.ago(t['newest'])}",
         THIN,
     ]
     if not accs:
-        lines.append("📭 अभी कोई अकाउंट नहीं जुड़ा।")
+        lines.append("📭 No accounts added yet.")
     else:
-        lines.append("🏆 <b>अकाउंट रैंकिंग</b> (Views के हिसाब से)")
+        lines.append("🏆 <b>Account ranking</b> (by views)")
         chunk = accs[page * PAGE:(page + 1) * PAGE]
         for i, a in enumerate(chunk, page * PAGE):
             medal = ui.MEDALS[i] if i < 3 else f"{i + 1}."
@@ -1015,7 +1015,7 @@ def dashboard_view(uid: int, page: int = 0):
             )
         top = db.top_reels(uid, 3)
         if top and top[0]["views"]:
-            lines.append(f"\n🔥 <b>टॉप Reels</b>")
+            lines.append(f"\n🔥 <b>Top Reels</b>")
             for i, r in enumerate(top):
                 if not r["views"]:
                     break
@@ -1023,7 +1023,7 @@ def dashboard_view(uid: int, page: int = 0):
                     f"{ui.MEDALS[i]} <a href=\"{ui.reel_url(r['code'])}\">👁 {num(r['views'])}</a>"
                     f" · @{esc(r['ig_username'])} · {ui.date(r['taken_at'])}"
                 )
-    lines.append("\n<i>किसी अकाउंट पर टैप करें — उसकी हर Reel के views दिखेंगे</i>")
+    lines.append("\n<i>Tap an account to see the views of each of its Reels</i>")
 
     rows = []
     chunk = accs[page * PAGE:(page + 1) * PAGE]
@@ -1035,7 +1035,7 @@ def dashboard_view(uid: int, page: int = 0):
     nav = pager("dash", page, len(accs))
     if nav:
         rows.append(nav)
-    rows.append([Btn("🔄 सभी के Views रिफ्रेश", callback_data=f"dref:{page}")])
+    rows.append([Btn("🔄 Refresh All Views", callback_data=f"dref:{page}")])
     rows.append([home_btn()])
     return "\n".join(lines), Kb(rows)
 
@@ -1058,20 +1058,20 @@ async def cb_dash_refresh(_, q: CallbackQuery):
     uid = q.from_user.id
     page = int(q.matches[0].group(1))
     if uid in REFRESHING:
-        await q.answer("⏳ रिफ्रेश पहले से चल रहा है", show_alert=True)
+        await q.answer("⏳ A refresh is already running", show_alert=True)
         return
     accs = db.list_accounts(uid)
     if not accs:
-        await q.answer("कोई अकाउंट नहीं", show_alert=True)
+        await q.answer("No accounts", show_alert=True)
         return
-    await q.answer("🔄 Views अपडेट हो रहे हैं...")
+    await q.answer("🔄 Updating views...")
     REFRESHING.add(uid)
     try:
         failed = []
         for i, a in enumerate(accs, 1):
             await safe_edit(
                 q.message,
-                ui.title("🔄", "REFRESHING") + f"\n👁 Views ला रहे हैं... <b>{i}/{len(accs)}</b>\n"
+                ui.title("🔄", "REFRESHING") + f"\n👁 Fetching views... <b>{i}/{len(accs)}</b>\n"
                 f"@{esc(a['ig_username'])}\n{ui.bar(i - 1, len(accs))}",
             )
             if a["status"] == "needs_login":
@@ -1093,7 +1093,7 @@ async def cb_dash_refresh(_, q: CallbackQuery):
                 await asyncio.sleep(2)
         text, kb = dashboard_view(uid, page)
         if failed:
-            text += "\n\n⚠️ इनके views नहीं आए: " + ", ".join(f"@{esc(x)}" for x in failed[:10])
+            text += "\n\n⚠️ Could not get views for: " + ", ".join(f"@{esc(x)}" for x in failed[:10])
         await safe_edit(q.message, text, kb)
     finally:
         REFRESHING.discard(uid)
@@ -1105,40 +1105,40 @@ REELS_PER_PAGE = 10
 def account_view(uid: int, acc_id: int, page: int = 0):
     a = db.account_brief(acc_id, uid)
     if not a:
-        return "❌ अकाउंट नहीं मिला (शायद हटा दिया गया)।", Kb([[Btn("👤 अकाउंट्स", callback_data="accs:0"), home_btn()]])
+        return "❌ Account not found (it may have been removed).", Kb([[Btn("👤 Accounts", callback_data="accs:0"), home_btn()]])
     total = db.count_reels(acc_id)
     reels = db.list_reels(acc_id, page * REELS_PER_PAGE, REELS_PER_PAGE)
     ok = a["status"] != "needs_login"
     lines = [
         f"👤 <b>@{esc(a['ig_username'])}</b>\n{LINE}",
         f"🔗 <a href=\"{ui.profile_url(a['ig_username'])}\">instagram.com/{esc(a['ig_username'])}</a>",
-        f"{'🟢 स्टेटस: चालू' if ok else '🔴 स्टेटस: दोबारा लॉगिन चाहिए'}",
-        f"👁 कुल Views: <b>{num(a['views'])}</b>   🎬 Reels: <b>{total}</b>",
-        f"🕒 Views अपडेट: {ui.ago(a['views_refreshed'])}",
+        f"{'🟢 Status: Active' if ok else '🔴 Status: Login required'}",
+        f"👁 Total views: <b>{num(a['views'])}</b>   🎬 Reels: <b>{total}</b>",
+        f"🕒 Views updated: {ui.ago(a['views_refreshed'])}",
         THIN,
     ]
     if not reels:
-        lines.append("अभी कोई Reel नहीं दिख रही। 🔄 Views रिफ्रेश दबाएँ।")
+        lines.append("No Reels shown yet. Tap 🔄 Refresh Views.")
     else:
-        lines.append(f"🎬 <b>Reels</b> (नई पहले)")
+        lines.append(f"🎬 <b>Reels</b> (newest first)")
         for i, r in enumerate(reels, page * REELS_PER_PAGE + 1):
             bot_mark = " 🤖" if r["from_bot"] else ""
             lines.append(
                 f"<b>{i}.</b> <a href=\"{ui.reel_url(r['code'])}\">👁 {num(r['views'])} views</a>"
                 f" · {ui.date(r['taken_at'])}{bot_mark}"
             )
-        lines.append("\n<i>🤖 = इस बॉट से अपलोड हुई · लिंक दबाकर Instagram पर खोलें</i>")
-    rows = [[Btn("🔗 Instagram पर खोलें", url=ui.profile_url(a["ig_username"]))]]
-    rows.append([Btn("🔄 Views रिफ्रेश", callback_data=f"accr:{acc_id}:{page}"),
-                 Btn("✏️ बायो बदलें", callback_data=f"bio:{acc_id}")])
+        lines.append("\n<i>🤖 = uploaded by this bot · tap a link to open it on Instagram</i>")
+    rows = [[Btn("🔗 Open on Instagram", url=ui.profile_url(a["ig_username"]))]]
+    rows.append([Btn("🔄 Refresh Views", callback_data=f"accr:{acc_id}:{page}"),
+                 Btn("✏️ Change Bio", callback_data=f"bio:{acc_id}")])
     nav = pager(f"acc:{acc_id}", page, total, REELS_PER_PAGE)
     if nav:
         rows.append(nav)
     if not ok:
-        rows.append([Btn("🍪 दोबारा लॉगिन (Session)", callback_data="add:sess"),
-                     Btn("🔑 पासवर्ड से", callback_data="add:pw")])
-    rows.append([Btn("🗑 अकाउंट हटाएँ", callback_data=f"del:{acc_id}")])
-    rows.append([Btn("📊 डैशबोर्ड", callback_data="dash:0"), Btn("👤 अकाउंट्स", callback_data="accs:0")])
+        rows.append([Btn("🍪 Log in again (Session)", callback_data="add:sess"),
+                     Btn("🔑 With Password", callback_data="add:pw")])
+    rows.append([Btn("🗑 Remove Account", callback_data=f"del:{acc_id}")])
+    rows.append([Btn("📊 Dashboard", callback_data="dash:0"), Btn("👤 Accounts", callback_data="accs:0")])
     return "\n".join(lines), Kb(rows)
 
 
@@ -1155,19 +1155,19 @@ async def cb_account_refresh(_, q: CallbackQuery):
     acc_id, page = int(q.matches[0].group(1)), int(q.matches[0].group(2))
     a = db.account_brief(acc_id, uid)
     if not a:
-        await q.answer("अकाउंट नहीं मिला", show_alert=True)
+        await q.answer("Account not found", show_alert=True)
         return
     if a["views_refreshed"] and time.time() - a["views_refreshed"] < 30:
-        await q.answer("✅ अभी-अभी अपडेट हुआ है", show_alert=False)
+        await q.answer("✅ Just updated", show_alert=False)
         text, kb = account_view(uid, acc_id, page)
         await safe_edit(q.message, text, kb)
         return
-    await q.answer("🔄 Views ला रहे हैं...")
-    await safe_edit(q.message, f"🔄 <b>@{esc(a['ig_username'])}</b> के Views ला रहे हैं...")
+    await q.answer("🔄 Fetching views...")
+    await safe_edit(q.message, f"🔄 Fetching views for <b>@{esc(a['ig_username'])}</b>...")
     note = ""
     try:
         n = await LOOP.run_in_executor(executor, ig.fetch_views, acc_id, uid)
-        note = f"\n\n✅ {n} Reels अपडेट हुईं"
+        note = f"\n\n✅ {n} Reels updated"
     except ig.NeedsLogin as e:
         db.set_account_status(acc_id, "needs_login")
         db.pause_account_jobs(acc_id)
@@ -1185,7 +1185,7 @@ async def cb_account_refresh(_, q: CallbackQuery):
 
 def accounts_view(uid: int, page: int = 0):
     accs = db.list_accounts(uid)
-    lines = [ui.title("👤", "ACCOUNTS"), f"कुल अकाउंट: <b>{len(accs)}</b>", ""]
+    lines = [ui.title("👤", "ACCOUNTS"), f"Total accounts: <b>{len(accs)}</b>", ""]
     chunk = accs[page * PAGE:(page + 1) * PAGE]
     for i, a in enumerate(chunk, page * PAGE + 1):
         icon = ui.STATUS_ICON.get(a["status"] or "ok", "🟢")
@@ -1194,19 +1194,19 @@ def accounts_view(uid: int, page: int = 0):
             f"  · 👁 {num(a['views'])}"
         )
     if not accs:
-        lines.append("📭 अभी कोई अकाउंट नहीं जुड़ा। नीचे से जोड़ें 👇")
+        lines.append("📭 No accounts added yet. Add one below 👇")
     else:
-        lines.append("\n<i>🟢 चालू · 🔴 दोबारा लॉगिन चाहिए · नाम दबाकर Instagram खोलें</i>")
+        lines.append("\n<i>🟢 Active · 🔴 Login required · tap a name to open Instagram</i>")
     rows = []
     for i in range(0, len(chunk), 2):
         rows.append([Btn(f"⚙️ @{a['ig_username']}", callback_data=f"acc:{a['id']}:0") for a in chunk[i:i + 2]])
     nav = pager("accs", page, len(accs))
     if nav:
         rows.append(nav)
-    rows.append([Btn("🍪 Session ID से जोड़ें", callback_data="add:sess"),
-                 Btn("🔑 पासवर्ड से जोड़ें", callback_data="add:pw")])
+    rows.append([Btn("🍪 Add with Session ID", callback_data="add:sess"),
+                 Btn("🔑 Add with Password", callback_data="add:pw")])
     if accs:
-        rows.append([Btn("✏️ सभी का बायो बदलें", callback_data="bio:all")])
+        rows.append([Btn("✏️ Change All Bios", callback_data="bio:all")])
     rows.append([home_btn()])
     return "\n".join(lines), Kb(rows)
 
@@ -1235,11 +1235,11 @@ async def cb_delete_ask(_, q: CallbackQuery):
         return
     await safe_edit(
         q.message,
-        f"🗑 <b>@{esc(a['ig_username'])}</b> को हटाना है?\n\n"
-        "इसके बाकी अपलोड रुक जाएँगे और इसके views का डेटा हट जाएगा। "
-        "Instagram अकाउंट पर कोई असर नहीं होगा।",
-        Kb([[Btn("✅ हाँ, हटाएँ", callback_data=f"delc:{acc_id}"),
-             Btn("❌ नहीं", callback_data=f"acc:{acc_id}:0")]]),
+        f"🗑 Remove <b>@{esc(a['ig_username'])}</b>?\n\n"
+        "Its remaining uploads will stop and its views data will be deleted. "
+        "Your Instagram account itself is not affected.",
+        Kb([[Btn("✅ Yes, Remove", callback_data=f"delc:{acc_id}"),
+             Btn("❌ No", callback_data=f"acc:{acc_id}:0")]]),
     )
 
 
@@ -1248,7 +1248,7 @@ async def cb_delete(_, q: CallbackQuery):
     acc_id = int(q.matches[0].group(1))
     ok = db.delete_account(acc_id, q.from_user.id)
     ig.forget_client(acc_id)
-    await q.answer("🗑 हटा दिया" if ok else "पहले ही हटाया जा चुका है")
+    await q.answer("🗑 Removed" if ok else "Already removed")
     text, kb = accounts_view(q.from_user.id)
     await safe_edit(q.message, text, kb)
 
@@ -1262,28 +1262,28 @@ async def cb_bio(_, q: CallbackQuery):
     accs = db.list_accounts(uid)
     if arg == "all":
         ids = [a["id"] for a in accs]
-        who = f"सभी <b>{len(ids)}</b> अकाउंट"
+        who = f"all <b>{len(ids)}</b> accounts"
     else:
         a = db.account_brief(int(arg), uid)
         if not a:
-            await q.answer("अकाउंट नहीं मिला", show_alert=True)
+            await q.answer("Account not found", show_alert=True)
             return
         ids = [a["id"]]
         who = f"<b>@{esc(a['ig_username'])}</b>"
     if not ids:
-        await q.answer("कोई अकाउंट नहीं", show_alert=True)
+        await q.answer("No accounts", show_alert=True)
         return
     await q.answer()
     STATE[uid] = {"step": "bio", "ids": ids}
     await send(
         uid,
-        ui.title("✏️", "SET BIO") + f"\n{who} का नया बायो भेजें 👇\n\n"
-        "• 150 अक्षर तक\n• नई लाइन, emoji, @mention, #hashtag सब चलेंगे\n\n(रद्द करने के लिए /cancel)",
+        ui.title("✏️", "SET BIO") + f"\nSend the new bio for {who} 👇\n\n"
+        "• Up to 150 characters\n• New lines, emoji, @mentions and #hashtags all work\n\n(/cancel to cancel)",
     )
 
 
 async def run_bio(uid: int, ids: list[int], text: str):
-    status = await send(uid, f"⏳ बायो सेट हो रहा है... (0/{len(ids)})")
+    status = await send(uid, f"⏳ Setting bio... (0/{len(ids)})")
     ok, bad = [], []
     for i, acc_id in enumerate(ids, 1):
         a = db.account_brief(acc_id, uid)
@@ -1296,16 +1296,16 @@ async def run_bio(uid: int, ids: list[int], text: str):
             bad.append((a["ig_username"], _strip_tags(str(e))))
         except Exception as e:  # noqa: BLE001
             bad.append((a["ig_username"], str(e)))
-        await safe_edit(status, f"⏳ बायो सेट हो रहा है... ({i}/{len(ids)})\n{ui.bar(i, len(ids))}")
+        await safe_edit(status, f"⏳ Setting bio... ({i}/{len(ids)})\n{ui.bar(i, len(ids))}")
         if i < len(ids):
             await asyncio.sleep(3)
     lines = [ui.title("✏️", "BIO UPDATED")]
     lines.append(f"<blockquote>{esc(text)}</blockquote>")
     if ok:
-        lines.append(f"✅ {len(ok)} अकाउंट: " + ", ".join(f"@{esc(x)}" for x in ok[:20]))
+        lines.append(f"✅ {len(ok)} accounts: " + ", ".join(f"@{esc(x)}" for x in ok[:20]))
     for name, err in bad[:20]:
         lines.append(f"❌ @{esc(name)} — <i>{esc(err[:120])}</i>")
-    kb = Kb([[Btn("👤 अकाउंट्स", callback_data="accs:0"), home_btn()]])
+    kb = Kb([[Btn("👤 Accounts", callback_data="accs:0"), home_btn()]])
     await safe_edit(status, "\n".join(lines), kb)
 
 
@@ -1326,14 +1326,14 @@ async def main():
     me = await app.get_me()
     try:
         await app.set_bot_commands([
-            BotCommand("start", "🏠 मेन्यू"),
-            BotCommand("upload", "🚀 नया अपलोड"),
-            BotCommand("dashboard", "📊 Views डैशबोर्ड"),
-            BotCommand("accounts", "👤 अकाउंट्स"),
-            BotCommand("session", "🍪 Session ID से अकाउंट जोड़ें"),
-            BotCommand("add", "🔑 पासवर्ड से अकाउंट जोड़ें"),
-            BotCommand("cancel", "❌ रद्द करें"),
-            BotCommand("help", "❓ मदद"),
+            BotCommand("start", "🏠 Main menu"),
+            BotCommand("upload", "🚀 New upload"),
+            BotCommand("dashboard", "📊 Views dashboard"),
+            BotCommand("accounts", "👤 Accounts"),
+            BotCommand("session", "🍪 Add account with Session ID"),
+            BotCommand("add", "🔑 Add account with password"),
+            BotCommand("cancel", "❌ Cancel"),
+            BotCommand("help", "❓ Help"),
         ])
     except Exception:  # noqa: BLE001
         log.warning("set_bot_commands failed")
@@ -1343,7 +1343,7 @@ async def main():
     asyncio.create_task(worker_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(cleanup_loop())
-    log.info("Bot चालू: @%s | gap=%ss parallel=%s", me.username, UPLOAD_GAP_SECONDS, MAX_PARALLEL_UPLOADS)
+    log.info("Bot started: @%s | gap=%ss parallel=%s", me.username, UPLOAD_GAP_SECONDS, MAX_PARALLEL_UPLOADS)
     await idle()
     await app.stop()
 

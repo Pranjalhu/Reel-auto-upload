@@ -47,12 +47,12 @@ def _make_challenge_handler(ask_code: Optional[AskCode]):
     def challenge_handler(username, choice):
         if ask_code is None:
             return ""
-        where = {ChallengeChoice.SMS: "मोबाइल नंबर (SMS)", ChallengeChoice.EMAIL: "ईमेल"}.get(
+        where = {ChallengeChoice.SMS: "mobile number (SMS)", ChallengeChoice.EMAIL: "email"}.get(
             choice, str(choice)
         )
         return ask_code(
-            f"🔐 Instagram ने सिक्योरिटी चेक के लिए आपके <b>{where}</b> पर 6 अंकों का कोड भेजा है।\n"
-            "वो कोड यहाँ भेजें (5 मिनट के अंदर):"
+            f"🔐 Instagram sent a 6-digit security code to your <b>{where}</b>.\n"
+            "Send that code here (within 5 minutes):"
         )
 
     return challenge_handler
@@ -84,38 +84,38 @@ def _friendly(exc: Exception) -> str:
     if isinstance(exc, IGError):
         return str(exc)
     if isinstance(exc, BadPassword):
-        return "❌ यूज़रनेम या पासवर्ड गलत है। दोबारा /add करके सही डालें।"
+        return "❌ Wrong username or password. Use /add again and enter the correct one."
     if isinstance(exc, TwoFactorRequired):
-        return "❌ 2FA कोड गलत था या समय खत्म हो गया। दोबारा /add करें।"
+        return "❌ The 2FA code was wrong or timed out. Please /add again."
     if isinstance(exc, RecaptchaChallengeForm):
         return (
-            "❌ Instagram कैप्चा माँग रहा है। Instagram ऐप खोलकर लॉगिन करें, चेक पूरा करें, "
-            "फिर यहाँ दोबारा /add करें।"
+            "❌ Instagram is asking for a captcha. Open the Instagram app, log in and complete the check, "
+            "then /add here again."
         )
     if isinstance(exc, ChallengeRequired):
         return (
-            "❌ Instagram ने वेरिफिकेशन माँगा जो पूरा नहीं हुआ।\n"
-            "Instagram ऐप खोलें → अगर 'Was this you?' आए तो <b>This was me</b> दबाएँ → "
-            "फिर यहाँ दोबारा /add करें।"
+            "❌ Instagram asked for a verification that was not completed.\n"
+            "Open the Instagram app → if you see 'Was this you?', tap <b>This was me</b> → "
+            "then /add here again."
         )
     if isinstance(exc, PleaseWaitFewMinutes):
-        return "⏳ Instagram ने कुछ मिनट रुकने को कहा है। 10-15 मिनट बाद दोबारा कोशिश करें।"
+        return "⏳ Instagram asked to wait a few minutes. Try again in 10-15 minutes."
     if isinstance(exc, FeedbackRequired):
         return (
-            "⚠️ Instagram ने इस अकाउंट पर अस्थायी रोक लगाई है (action blocked)। "
-            "कुछ घंटे बाद कोशिश करें।"
+            "⚠️ Instagram has temporarily blocked actions on this account (action blocked). "
+            "Try again in a few hours."
         )
     if isinstance(exc, ClientNeedsUpgradeError):
         return (
-            "❌ Instagram ने पासवर्ड वाला लॉगिन मना कर दिया।\n\n"
-            "ये करके देखें:\n"
-            "1️⃣ ईमेल/मोबाइल की जगह <b>यूज़रनेम</b> से /add करें, और पासवर्ड एक बार चेक कर लें\n"
-            "2️⃣ फिर भी न हो तो /session से <b>Session ID</b> वाला लॉगिन करें (ये तरीका पक्का चलता है)"
+            "❌ Instagram refused the password login.\n\n"
+            "Try this:\n"
+            "1️⃣ Use /add with your <b>username</b> instead of email/mobile, and double-check the password\n"
+            "2️⃣ If it still fails, log in with a <b>Session ID</b> via /session (this method works reliably)"
         )
     if isinstance(exc, LoginRequired):
-        return "❌ अकाउंट का सेशन खत्म हो गया — 🍪 Session ID से दोबारा लॉगिन करें।"
+        return "❌ The account session has expired — log in again with a 🍪 Session ID."
     msg = str(exc) or exc.__class__.__name__
-    return f"❌ Instagram एरर: {html.escape(msg[:300])}"
+    return f"❌ Instagram error: {html.escape(msg[:300])}"
 
 
 def _log_caa_reason(cl: Client, exc: Exception) -> None:
@@ -143,12 +143,12 @@ def login(tg_id: int, username: str, password: str, ask_code: AskCode) -> dict:
                 cl.login(username, password)
             except TwoFactorRequired:
                 code = ask_code(
-                    "🔐 इस अकाउंट पर 2-Step Verification चालू है।\n"
-                    "Authenticator ऐप / SMS / WhatsApp पर आया 6 अंकों का कोड भेजें "
-                    "(या 8 अंकों का बैकअप कोड):"
+                    "🔐 2-Step Verification is on for this account.\n"
+                    "Send the 6-digit code from your authenticator app / SMS / WhatsApp "
+                    "(or an 8-digit backup code):"
                 )
                 if not code:
-                    raise IGError("⌛ कोड का समय खत्म हो गया। दोबारा /add करें।")
+                    raise IGError("⌛ Code timed out. Please /add again.")
                 cl.login(username, password, verification_code=code)
             info = cl.account_info()
         except Exception as exc:  # noqa: BLE001
@@ -169,7 +169,7 @@ def login_session(tg_id: int, sessionid: str) -> dict:
         sessionid = sessionid.split("=", 1)[1]
     sessionid = sessionid.split(";")[0].strip()
     if len(sessionid) < 30 or not sessionid.split("%3A")[0].split(":")[0].isdigit():
-        raise IGError("❌ ये Session ID सही नहीं लग रही। पूरी <code>sessionid</code> वैल्यू कॉपी करके भेजें।")
+        raise IGError("❌ This Session ID doesn't look right. Copy the full <code>sessionid</code> value and send it.")
     sessionid = sessionid.replace("%3A", ":")
     cl = _new_client(None, None)
     try:
@@ -178,8 +178,8 @@ def login_session(tg_id: int, sessionid: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         log.warning("session login failed: %r", exc)
         raise IGError(
-            "❌ इस Session ID से लॉगिन नहीं हुआ (शायद पुरानी/लॉगआउट हो चुकी)। "
-            "ब्राउज़र में दोबारा लॉगिन करके नई Session ID भेजें।"
+            "❌ Login with this Session ID failed (it may be old or logged out). "
+            "Log in again in the browser and send a new Session ID."
         ) from exc
     username = (info.username or "").lower()
     with _lock_for((tg_id, username)):
@@ -197,7 +197,7 @@ def _probe(path: Path) -> dict:
         capture_output=True, text=True, timeout=60,
     )
     if out.returncode != 0:
-        raise IGError("❌ ये फ़ाइल वीडियो नहीं लग रही / खराब है।")
+        raise IGError("❌ This file doesn't look like a video / it is damaged.")
     return json.loads(out.stdout)
 
 
@@ -208,7 +208,7 @@ def prepare_video(src: Path) -> tuple[Path, Path]:
     v = next((s for s in streams if s.get("codec_type") == "video"), None)
     a = next((s for s in streams if s.get("codec_type") == "audio"), None)
     if v is None:
-        raise IGError("❌ इस फ़ाइल में वीडियो नहीं मिला।")
+        raise IGError("❌ No video stream found in this file.")
     fmt = info.get("format", {}).get("format_name", "")
     duration = float(info.get("format", {}).get("duration") or v.get("duration") or 0)
 
@@ -228,7 +228,7 @@ def prepare_video(src: Path) -> tuple[Path, Path]:
         cmd += ["-movflags", "+faststart", str(out)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if r.returncode != 0:
-            raise IGError("❌ वीडियो कन्वर्ट नहीं हो पाई: " + r.stderr[-200:])
+            raise IGError("❌ Video conversion failed: " + r.stderr[-200:])
     else:
         # moov atom को आगे लाना (instagrapi के metadata reader के लिए सुरक्षित)
         fixed = src.with_name(src.stem + "_fs.mp4")
@@ -248,7 +248,7 @@ def prepare_video(src: Path) -> tuple[Path, Path]:
         capture_output=True, text=True, timeout=120,
     )
     if r.returncode != 0 or not thumb.exists():
-        raise IGError("❌ thumbnail नहीं बन पाया।")
+        raise IGError("❌ Could not create the thumbnail.")
     return out, thumb
 
 
@@ -281,7 +281,7 @@ def _classify(exc: Exception) -> IGError:
     if isinstance(exc, FeedbackRequired):
         return TryLater(_friendly(exc), 60 * 60)
     if isinstance(exc, (FileNotFoundError, ValueError)):
-        return BadFile(f"❌ वीडियो फ़ाइल में दिक्कत: {html.escape(str(exc)[:200])}")
+        return BadFile(f"❌ Problem with the video file: {html.escape(str(exc)[:200])}")
     return IGError(_friendly(exc))
 
 
@@ -319,10 +319,10 @@ def _run(acc: dict, fn, ask_code: Optional[AskCode]):
                 cl.login(acc["username"], acc["password"], relogin=True)
             except TwoFactorRequired:
                 code = ask_code(
-                    f"🔐 @{acc['username']} के लिए Instagram दोबारा 2FA कोड माँग रहा है। कोड भेजें:"
+                    f"🔐 Instagram is asking for a 2FA code again for @{acc['username']}. Send the code:"
                 ) if ask_code else ""
                 if not code:
-                    raise NeedsLogin("⌛ 2FA कोड नहीं मिला — दोबारा लॉगिन करें।")
+                    raise NeedsLogin("⌛ No 2FA code received — please log in again.")
                 cl.login(acc["username"], acc["password"], verification_code=code)
         except Exception as e2:  # noqa: BLE001
             forget_client(acc["id"])
@@ -339,7 +339,7 @@ def _run(acc: dict, fn, ask_code: Optional[AskCode]):
 def _load(account_id: int, tg_id: Optional[int] = None) -> dict:
     acc = db.get_account(account_id, tg_id)
     if not acc:
-        raise BadFile("❌ ये अकाउंट नहीं मिला (शायद हटा दिया गया)।")
+        raise BadFile("❌ Account not found (it may have been removed).")
     return acc
 
 
@@ -348,7 +348,7 @@ def upload_job(account_id: int, video: Path, thumb: Path, caption: str,
     """queue का एक काम: Reel अपलोड करके उसका code लौटाता है।"""
     video, thumb = Path(video), Path(thumb)
     if not video.exists():
-        raise BadFile("❌ वीडियो फ़ाइल सर्वर पर नहीं मिली।")
+        raise BadFile("❌ Video file not found on the server.")
     with _lock_for(("acc", account_id)):
         acc = _load(account_id)
         try:
@@ -407,7 +407,7 @@ def set_bio(account_id: int, tg_id: int, text: str) -> None:
             log.warning("bio failed @%s: %r", acc["username"], exc)
             raise _classify(exc) from exc
         if not ok:
-            raise IGError("❌ Instagram ने बायो सेव नहीं किया।")
+            raise IGError("❌ Instagram did not save the bio.")
 
 
 __all__ = [

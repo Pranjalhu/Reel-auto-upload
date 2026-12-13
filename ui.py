@@ -52,15 +52,15 @@ def bar(done: int, total: int, width: int = 12) -> str:
 
 def ago(ts) -> str:
     if not ts:
-        return "कभी नहीं"
+        return "never"
     d = int(time.time()) - int(ts)
     if d < 60:
-        return "अभी"
+        return "just now"
     if d < 3600:
-        return f"{d // 60} मिनट पहले"
+        return f"{d // 60} min ago"
     if d < 86400:
-        return f"{d // 3600} घंटे पहले"
-    return f"{d // 86400} दिन पहले"
+        return f"{d // 3600} h ago"
+    return f"{d // 86400} days ago"
 
 
 def date(ts) -> str:
@@ -72,11 +72,11 @@ def date(ts) -> str:
 def duration(seconds: int) -> str:
     seconds = max(0, int(seconds))
     if seconds < 60:
-        return f"{seconds} सेकंड"
+        return f"{seconds} sec"
     if seconds < 3600:
-        return f"~{round(seconds / 60)} मिनट"
+        return f"~{round(seconds / 60)} min"
     h, m = divmod(round(seconds / 60), 60)
-    return f"~{h} घंटे {m} मिनट" if m else f"~{h} घंटे"
+    return f"~{h} h {m} min" if m else f"~{h} h"
 
 
 def profile_url(username: str) -> str:
