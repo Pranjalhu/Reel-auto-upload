@@ -43,6 +43,21 @@ class IGError(Exception):
     """यूज़र को दिखाने लायक हिंदी मैसेज के साथ एरर।"""
 
 
+def _make_challenge_handler(ask_code: Optional[AskCode]):
+    def challenge_handler(username, choice):
+        if ask_code is None:
+            return ""
+        where = {ChallengeChoice.SMS: "मोबाइल नंबर (SMS)", ChallengeChoice.EMAIL: "ईमेल"}.get(
+            choice, str(choice)
+        )
+        return ask_code(
+            f"🔐 Instagram ने सिक्योरिटी चेक के लिए आपके <b>{where}</b> पर 6 अंकों का कोड भेजा है।\n"
+            "वो कोड यहाँ भेजें (5 मिनट के अंदर):"
+        )
+
+    return challenge_handler
+
+
 def _new_client(settings: Optional[dict], ask_code: Optional[AskCode]) -> Client:
     cl = Client()
     cl.delay_range = [1, 3]
@@ -59,18 +74,7 @@ def _new_client(settings: Optional[dict], ask_code: Optional[AskCode]) -> Client
         cl.set_country_code(91)
         cl.set_timezone_offset(19800)
 
-    def challenge_handler(username, choice):
-        if ask_code is None:
-            return ""
-        where = {ChallengeChoice.SMS: "मोबाइल नंबर (SMS)", ChallengeChoice.EMAIL: "ईमेल"}.get(
-            choice, str(choice)
-        )
-        return ask_code(
-            f"🔐 Instagram ने सिक्योरिटी चेक के लिए आपके <b>{where}</b> पर 6 अंकों का कोड भेजा है।\n"
-            "वो कोड यहाँ भेजें (5 मिनट के अंदर):"
-        )
-
-    cl.challenge_code_handler = challenge_handler
+    cl.challenge_code_handler = _make_challenge_handler(ask_code)
     # पासवर्ड बदलने वाला चेकपॉइंट बॉट से नहीं होता — ऐप में करना होगा
     cl.change_password_handler = lambda username: None
     return cl
@@ -109,7 +113,7 @@ def _friendly(exc: Exception) -> str:
             "2️⃣ फिर भी न हो तो /session से <b>Session ID</b> वाला लॉगिन करें (ये तरीका पक्का चलता है)"
         )
     if isinstance(exc, LoginRequired):
-        return "❌ अकाउंट का सेशन खत्म हो गया। /accounts से हटाकर दोबारा /add करें।"
+        return "❌ अकाउंट का सेशन खत्म हो गया — 🍪 Session ID से दोबारा लॉगिन करें।"
     msg = str(exc) or exc.__class__.__name__
     return f"❌ Instagram एरर: {html.escape(msg[:300])}"
 
@@ -153,7 +157,8 @@ def login(tg_id: int, username: str, password: str, ask_code: AskCode) -> dict:
             raise IGError(_friendly(exc)) from exc
 
         real_username = (info.username or username).lower()
-        account_id = db.save_account(tg_id, real_username, password, cl.get_settings())
+        account_id = db.save_account(tg_id, real_username, password, cl.get_settings(), info.pk)
+        forget_client(account_id)
         return {"id": account_id, "username": real_username, "full_name": info.full_name or ""}
 
 
@@ -178,7 +183,8 @@ def login_session(tg_id: int, sessionid: str) -> dict:
         ) from exc
     username = (info.username or "").lower()
     with _lock_for((tg_id, username)):
-        account_id = db.save_account(tg_id, username, "", cl.get_settings())
+        account_id = db.save_account(tg_id, username, "", cl.get_settings(), info.pk)
+        forget_client(account_id)
     return {"id": account_id, "username": username, "full_name": info.full_name or ""}
 
 
@@ -246,46 +252,165 @@ def prepare_video(src: Path) -> tuple[Path, Path]:
     return out, thumb
 
 
-def upload_reel(tg_id: int, account_id: int, video: Path, thumb: Path, caption: str,
-                ask_code: AskCode) -> dict:
-    """Reel अपलोड करता है। return {'code', 'url', 'username'}"""
-    with _lock_for(("acc", account_id)):
-        acc = db.get_account(account_id, tg_id)
-        if not acc:
-            raise IGError("❌ ये अकाउंट नहीं मिला (शायद हटा दिया गया)।")
+# ───────────────────────── queue के लिए एरर क़िस्में ─────────────────────────
+
+class NeedsLogin(IGError):
+    """सेशन खत्म / चेकपॉइंट — यूज़र को दोबारा लॉगिन करना होगा।"""
+
+
+class TryLater(IGError):
+    """Instagram ने रुकने को कहा — थोड़ी देर बाद दोबारा।"""
+
+    def __init__(self, msg: str, wait: int):
+        super().__init__(msg)
+        self.wait = wait
+
+
+class BadFile(IGError):
+    """वीडियो फ़ाइल ही खराब है — दोबारा कोशिश बेकार।"""
+
+
+def _classify(exc: Exception) -> IGError:
+    if isinstance(exc, IGError):
+        return exc
+    if isinstance(exc, (LoginRequired, ChallengeRequired, RecaptchaChallengeForm, BadPassword,
+                        ClientNeedsUpgradeError, TwoFactorRequired)):
+        return NeedsLogin(_friendly(exc))
+    if isinstance(exc, PleaseWaitFewMinutes):
+        return TryLater(_friendly(exc), 15 * 60)
+    if isinstance(exc, FeedbackRequired):
+        return TryLater(_friendly(exc), 60 * 60)
+    if isinstance(exc, (FileNotFoundError, ValueError)):
+        return BadFile(f"❌ वीडियो फ़ाइल में दिक्कत: {html.escape(str(exc)[:200])}")
+    return IGError(_friendly(exc))
+
+
+# ───────────────────────── लॉगिन किए हुए client का cache ─────────────────────────
+
+_clients: dict[int, Client] = {}
+
+
+def forget_client(account_id: int) -> None:
+    _clients.pop(account_id, None)
+
+
+def _client(acc: dict, ask_code: Optional[AskCode]) -> Client:
+    cl = _clients.get(acc["id"])
+    if cl is None:
         cl = _new_client(acc["settings"], ask_code)
+        _clients[acc["id"]] = cl
+    else:
+        cl.challenge_code_handler = _make_challenge_handler(ask_code)
+    return cl
+
+
+def _run(acc: dict, fn, ask_code: Optional[AskCode]):
+    """fn(cl) चलाता है; सेशन खत्म हो तो (पासवर्ड हो तो) दोबारा लॉगिन करके फिर चलाता है।"""
+    cl = _client(acc, ask_code)
+    try:
+        return fn(cl)
+    except LoginRequired as exc:
+        if not acc["password"]:
+            forget_client(acc["id"])
+            raise NeedsLogin(_friendly(exc)) from exc
+        log.info("relogin @%s", acc["username"])
         try:
-            # सेव सेशन से लॉगिन; अगर सेशन खत्म तो पासवर्ड से दोबारा लॉगिन
-            # (Session ID वाले अकाउंट में पासवर्ड नहीं होता — सीधे सेव सेशन से अपलोड)
             try:
-                if acc["password"]:
-                    cl.login(acc["username"], acc["password"])
+                cl.login(acc["username"], acc["password"], relogin=True)
             except TwoFactorRequired:
                 code = ask_code(
                     f"🔐 @{acc['username']} के लिए Instagram दोबारा 2FA कोड माँग रहा है। कोड भेजें:"
-                )
+                ) if ask_code else ""
                 if not code:
-                    raise IGError("⌛ कोड का समय खत्म हो गया, वीडियो अपलोड नहीं हुई।")
+                    raise NeedsLogin("⌛ 2FA कोड नहीं मिला — दोबारा लॉगिन करें।")
                 cl.login(acc["username"], acc["password"], verification_code=code)
-            db.update_settings(account_id, cl.get_settings())
+        except Exception as e2:  # noqa: BLE001
+            forget_client(acc["id"])
+            raise _classify(e2) from e2
+        db.update_settings(acc["id"], cl.get_settings())
+        return fn(cl)
+    finally:
+        try:
+            db.update_settings(acc["id"], cl.get_settings())
+        except Exception:  # noqa: BLE001
+            pass
 
-            media = cl.clip_upload(video, caption=caption, thumbnail=thumb)
+
+def _load(account_id: int, tg_id: Optional[int] = None) -> dict:
+    acc = db.get_account(account_id, tg_id)
+    if not acc:
+        raise BadFile("❌ ये अकाउंट नहीं मिला (शायद हटा दिया गया)।")
+    return acc
+
+
+def upload_job(account_id: int, video: Path, thumb: Path, caption: str,
+               ask_code: Optional[AskCode] = None) -> str:
+    """queue का एक काम: Reel अपलोड करके उसका code लौटाता है।"""
+    video, thumb = Path(video), Path(thumb)
+    if not video.exists():
+        raise BadFile("❌ वीडियो फ़ाइल सर्वर पर नहीं मिली।")
+    with _lock_for(("acc", account_id)):
+        acc = _load(account_id)
+        try:
+            media = _run(acc, lambda cl: cl.clip_upload(video, caption=caption, thumbnail=thumb),
+                         ask_code)
         except Exception as exc:  # noqa: BLE001
-            log.warning("upload failed for %s: %r", acc["username"], exc)
-            raise IGError(_friendly(exc)) from exc
-        finally:
-            try:
-                db.update_settings(account_id, cl.get_settings())
-            except Exception:  # noqa: BLE001
-                pass
-
-        code = media.code
-        db.log_upload(tg_id, account_id, code)
-        return {
-            "code": code,
-            "url": f"https://www.instagram.com/reel/{code}/",
-            "username": acc["username"],
-        }
+            log.warning("upload failed @%s: %r", acc["username"], exc)
+            raise _classify(exc) from exc
+        db.add_reel(account_id, media.code, from_bot=True)
+        return media.code
 
 
-__all__ = ["IGError", "login", "login_session", "prepare_video", "upload_reel", "ClientError"]
+def fetch_views(account_id: int, tg_id: int, amount: int = 60) -> int:
+    """अकाउंट की हाल की Reels के views Instagram से लाकर DB में सेव करता है।"""
+    with _lock_for(("acc", account_id)):
+        acc = _load(account_id, tg_id)
+
+        def work(cl: Client):
+            uid = acc["ig_user_id"] or cl.user_id
+            if not uid:
+                uid = cl.account_info().pk
+            if not acc["ig_user_id"]:
+                db.set_ig_user_id(account_id, uid)
+            medias = cl.user_clips_v1(uid, amount=amount)
+            items = {}
+            for m in medias:
+                views = m.play_count or m.view_count or 0
+                taken = int(m.taken_at.timestamp()) if m.taken_at else None
+                items[m.code] = (m.code, views, taken)
+            # बॉट वाली पुरानी Reels जो ऊपर की लिस्ट में नहीं आईं (ज़्यादा से ज़्यादा 15)
+            missing = [c for c in db.bot_reel_codes(account_id) if c not in items][:15]
+            for code in missing:
+                try:
+                    m = cl.media_info_v1(cl.media_pk_from_code(code))
+                    items[code] = (code, m.play_count or m.view_count or 0,
+                                   int(m.taken_at.timestamp()) if m.taken_at else None)
+                except Exception:  # noqa: BLE001
+                    pass
+            return list(items.values())
+
+        try:
+            items = _run(acc, work, None)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("views failed @%s: %r", acc["username"], exc)
+            raise _classify(exc) from exc
+        db.upsert_reel_views(account_id, items)
+        return len(items)
+
+
+def set_bio(account_id: int, tg_id: int, text: str) -> None:
+    with _lock_for(("acc", account_id)):
+        acc = _load(account_id, tg_id)
+        try:
+            ok = _run(acc, lambda cl: cl.account_set_biography(text), None)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("bio failed @%s: %r", acc["username"], exc)
+            raise _classify(exc) from exc
+        if not ok:
+            raise IGError("❌ Instagram ने बायो सेव नहीं किया।")
+
+
+__all__ = [
+    "IGError", "NeedsLogin", "TryLater", "BadFile", "login", "login_session",
+    "prepare_video", "upload_job", "fetch_views", "set_bio", "forget_client",
+]

@@ -1,41 +1,44 @@
 # 📸 Instagram Reel Upload Bot (Telegram)
 
-Telegram पर वीडियो + कैप्शन भेजो → Instagram पर Reel अपलोड → ✅ Done।
+एक बार अकाउंट चुनो → कैप्शन दो → जितनी चाहो वीडियो भेजो → हर वीडियो हर अकाउंट पर Reel बनकर अपलोड।
 
 ## फ़ीचर
-- कोई भी यूज़र अपने Instagram अकाउंट जोड़ सकता है (यूज़रनेम / ईमेल / मोबाइल + पासवर्ड)
-- एक यूज़र के कई अकाउंट — अपलोड से पहले बटन से चुनें या "सभी अकाउंट पर"
-- 2FA (Authenticator/SMS/WhatsApp/बैकअप कोड) और Instagram सिक्योरिटी कोड (SMS/ईमेल) बॉट में ही डाल सकते हैं
-- पासवर्ड व सेशन encrypted (Fernet) सेव, पासवर्ड वाला मैसेज तुरंत डिलीट
-- 2GB तक की वीडियो (MTProto से डाउनलोड — Bot API की 20MB लिमिट नहीं)
-- HEVC/MOV/MKV जैसी वीडियो अपने आप Instagram-लायक MP4 में बदल जाती है
+- **बल्क अपलोड:** 10 वीडियो × 20 अकाउंट = 200 अपलोड, एक ही बार में
+- **एक बार चुनो:** अकाउंट का चुनाव याद रहता है, "☑️ सभी चुनें" का ऑप्शन
+- **एक कैप्शन सब पर:** उस बार की सारी वीडियो पर वही कैप्शन (♻️ पिछला कैप्शन एक टैप में)
+- **कभी न रुकने वाली queue:** DB में सेव, बॉट रीस्टार्ट हो तो वहीं से आगे; फेल हो तो अपने आप दोबारा कोशिश;
+  किसी अकाउंट का सेशन खत्म हो तो सिर्फ वही रुकता है, दोबारा लॉगिन करते ही अपने आप फिर शुरू
+- **एक अकाउंट पर दो अपलोड के बीच ~1 मिनट गैप** (`UPLOAD_GAP_SECONDS`)
+- **लाइव स्टेटस:** प्रोग्रेस बार, अनुमानित समय, अकाउंट-वाइज़ डिटेल, ⏹ रोकें, 🔁 फेल वाले दोबारा, आखिर में ✅ Done
+- **📊 डैशबोर्ड:** कुल views, अकाउंट रैंकिंग 🥇🥈🥉, टॉप Reels, 🔄 रिफ्रेश
+- **हर अकाउंट:** Instagram लिंक, कुल views, हर Reel के views + लिंक, ✏️ बायो बदलें
+- **✏️ सभी का बायो** एक साथ बदलें
+- कितने भी अकाउंट (Session ID या पासवर्ड से)
 
-## VPS पर लाइव करना (Ubuntu)
-पहले https://my.telegram.org → API development tools से `API_ID` और `API_HASH` ले लें।
-
+## VPS पर अपडेट
 ```bash
-cd ~ && unzip igbot.zip -d igbot && cd igbot
-sudo bash install.sh
+cd ~/Reel-auto-upload && git pull && systemctl restart igbot
 ```
-स्क्रिप्ट BOT_TOKEN, API_ID, API_HASH पूछेगी और बॉट को systemd सर्विस बनाकर चालू कर देगी (रीबूट पर भी अपने आप चलेगा)।
+
+## नई इंस्टॉल (Ubuntu)
+```bash
+git clone https://github.com/Pranjalhu/Reel-auto-upload.git && cd Reel-auto-upload && sudo bash install.sh
+```
+
+## सेटिंग्स (`.env`)
+| नाम | मतलब | डिफ़ॉल्ट |
+|---|---|---|
+| `UPLOAD_GAP_SECONDS` | एक अकाउंट पर दो अपलोड के बीच गैप | 60 |
+| `MAX_PARALLEL_UPLOADS` | एक साथ कितने अलग अकाउंट पर अपलोड चले | 3 |
+| `MAX_ATTEMPTS` | फेल होने पर कितनी बार दोबारा | 6 |
+| `INSTAGRAM_PROXY` | Instagram के लिए proxy | — |
+
+बदलने के बाद: `systemctl restart igbot`
 
 ## कमांड्स
-| काम | कमांड |
-|---|---|
-| लॉग देखें | `journalctl -u igbot -f` |
-| रीस्टार्ट | `systemctl restart igbot` |
-| बंद करें | `systemctl stop igbot` |
-| टोकन बदलें | `nano .env` फिर `systemctl restart igbot` |
+`/start` मेन्यू · `/upload` नया अपलोड · `/dashboard` views · `/accounts` अकाउंट्स ·
+`/session` Session ID से जोड़ें · `/add` पासवर्ड से जोड़ें · `/cancel`
 
-⚠️ `.env` का `SECRET_KEY` कभी न बदलें — वरना सेव अकाउंट डिक्रिप्ट नहीं होंगे।
+लॉग: `journalctl -u igbot -f`
 
-## बॉट में इस्तेमाल
-1. `/add` → यूज़रनेम → पासवर्ड (कोड माँगे तो कोड भेजें)
-2. वीडियो भेजें, उसके कैप्शन में Instagram कैप्शन लिखें (बिना कैप्शन भेजेंगे तो बॉट पूछेगा, `/skip` से छोड़ें)
-3. ✅ Done + Reel का लिंक
-- `/accounts` अकाउंट देखें/हटाएँ, `/cancel` रद्द करें
-
-## ज़रूरी बातें
-- ये अनऑफिशियल Instagram API (instagrapi) इस्तेमाल करता है। Instagram इसे पसंद नहीं करता — अकाउंट पर चेकपॉइंट/ब्लॉक का खतरा रहता है।
-- VPS (डेटा-सेंटर) IP से लॉगिन पर Instagram अक्सर वेरिफिकेशन माँगता है। बार-बार हो तो `.env` में भारतीय residential/mobile proxy डालें: `INSTAGRAM_PROXY=http://user:pass@host:port`
-- एक अकाउंट पर दिन में बहुत सारी Reels न डालें, बीच में गैप रखें।
+⚠️ `.env` का `SECRET_KEY` कभी न बदलें। ये अनऑफिशियल Instagram API है — बहुत ज़्यादा अपलोड पर अकाउंट ब्लॉक का खतरा रहता है।

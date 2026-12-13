@@ -34,14 +34,21 @@ SECRET_KEY = _required("SECRET_KEY")
 # वैकल्पिक: Instagram के लिए proxy, जैसे http://user:pass@host:port
 INSTAGRAM_PROXY = os.environ.get("INSTAGRAM_PROXY", "").strip() or None
 
-# एक यूज़र एक साथ कितने अकाउंट जोड़ सकता है
-MAX_ACCOUNTS_PER_USER = int(os.environ.get("MAX_ACCOUNTS_PER_USER", "10"))
+# अकाउंट जोड़ने की कोई लिमिट नहीं (पुरानी .env की MAX_ACCOUNTS_PER_USER अब इस्तेमाल नहीं होती)
 
-# एक साथ कितने अपलोड चल सकते हैं (पूरे बॉट में)
-MAX_PARALLEL_UPLOADS = int(os.environ.get("MAX_PARALLEL_UPLOADS", "3"))
+# एक साथ कितने अलग-अलग अकाउंट पर अपलोड चल सकते हैं
+MAX_PARALLEL_UPLOADS = max(1, int(os.environ.get("MAX_PARALLEL_UPLOADS", "3")))
+
+# एक ही अकाउंट पर दो अपलोड के बीच का गैप (सेकंड)
+UPLOAD_GAP_SECONDS = max(10, int(os.environ.get("UPLOAD_GAP_SECONDS", "60")))
+
+# फेल होने पर कितनी बार दोबारा कोशिश
+MAX_ATTEMPTS = int(os.environ.get("MAX_ATTEMPTS", "6"))
 
 DATA_DIR = BASE_DIR / "data"
 TMP_DIR = DATA_DIR / "tmp"
+MEDIA_DIR = DATA_DIR / "media"
 DB_PATH = DATA_DIR / "bot.db"
 DATA_DIR.mkdir(exist_ok=True)
 TMP_DIR.mkdir(exist_ok=True)
+MEDIA_DIR.mkdir(exist_ok=True)
