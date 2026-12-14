@@ -152,7 +152,7 @@ def menu_view(uid: int):
         "👇 Choose an option below",
     ]
     kb = Kb([
-        [Btn("🚀 New Upload", callback_data="up:new")],
+        [Btn("🚀 New Upload", callback_data="up:new"), Btn("🤖 Auto Post", callback_data="ap")],
         [Btn("📊 Dashboard", callback_data="dash:0"), Btn("👤 Accounts", callback_data="accs:0")],
         [Btn("📦 Upload Status", callback_data="queue"), Btn("❓ Help", callback_data="help")],
     ])
@@ -338,6 +338,12 @@ async def on_text(_, m: Message):
             return
         if step == "busy":
             await m.reply_text("⏳ Working on it, please wait...")
+            return
+        if step in ("ap_caption", "ap_interval", "ap_count"):
+            await ap_text_input(uid, step, m)
+            return
+        if step == "ap_pool":
+            await m.reply_text("🎬 Send videos to add them to the Auto Post pool, or tap ✅ Done Adding.")
             return
 
     d = DRAFTS.get(uid)
@@ -627,6 +633,9 @@ async def on_video(_, m: Message):
     if STATE.get(uid, {}).get("step") in ("username", "password", "session", "busy"):
         await m.reply_text("⚠️ Finish adding the account first, or /cancel.")
         return
+    if STATE.get(uid, {}).get("step") == "ap_pool":
+        await ap_add_pool_video(uid, m)
+        return
 
     d = DRAFTS.get(uid)
     created = d is None
@@ -716,7 +725,7 @@ def batch_view(batch_id: int):
 
     head = "✅" if finished and s["failed"] == 0 else ("⚠️" if finished else "🚀")
     lines = [
-        ui.title(head, f"UPLOAD #{batch_id}"),
+        ui.title(head, f"UPLOAD #{batch_id}") + ("\n🤖 <i>Auto Post</i>" if db.is_auto_batch(batch_id) else ""),
         f"🎬 Videos: <b>{s['videos']}</b>   👤 Accounts: <b>{s['accounts']}</b>",
         f"📝 <i>{esc(cap_prev) if cap else '(no caption)'}</i>",
         THIN,
@@ -1309,6 +1318,384 @@ async def run_bio(uid: int, ids: list[int], text: str):
     await safe_edit(status, "\n".join(lines), kb)
 
 
+
+# ═════════════════════════ 🤖 Auto Post ═════════════════════════
+
+AP_INTERVALS = [60, 120, 180, 240, 300, 360, 480, 720, 1440]   # मिनट
+AP_COUNTS = [1, 2, 3, 4, 5, 10]
+POOL_IDX = iter(range(int(time.time()) % 1_000_000 * 1000, 10**12))
+POOL_PANEL: dict[int, dict] = {}   # tg_id -> {"msg": Message, "added": n, "task": redraw}
+
+
+def _every(minutes: int) -> str:
+    if minutes % 60 == 0:
+        h = minutes // 60
+        return f"{h} hour" + ("s" if h != 1 else "")
+    return f"{minutes} min"
+
+
+def _when(ts: int) -> str:
+    left = int(ts) - int(time.time())
+    clock = time.strftime("%d %b, %I:%M %p", time.localtime(int(ts)))
+    if left <= 60:
+        return f"now ({clock})"
+    return f"in {ui.duration(left).lstrip('~')} ({clock})"
+
+
+def ap_view(uid: int):
+    ap = db.get_autopilot(uid)
+    pool = db.pool_count(uid)
+    runs_left = -(-pool // max(1, ap["per_run"]))
+    cap = (ap["caption"] or "").strip()
+    cap_prev = cap if len(cap) <= 150 else cap[:147] + "..."
+    on = bool(ap["enabled"])
+    lines = [
+        ui.title("🤖", "AUTO POST"),
+        f"Status: {'🟢 <b>Running</b>' if on else '🔴 <b>Stopped</b>'}",
+        THIN,
+        f"⏰ Every: <b>{_every(ap['interval_min'])}</b>",
+        f"🎬 Videos per post: <b>{ap['per_run']}</b>",
+        f"👤 Accounts: <b>{len(ap['accounts'])}</b>",
+        f"📦 Videos in pool: <b>{pool}</b>" + (f"  (≈ {runs_left} posts left)" if pool else ""),
+        f"📝 Caption:\n<blockquote>{esc(cap_prev) if cap else '<i>(no caption)</i>'}</blockquote>",
+    ]
+    if on:
+        lines.append(f"⏭ Next post: <b>{_when(ap['next_run'])}</b>")
+        if not pool:
+            lines.append("⚠️ Pool is empty — add videos or nothing will be posted.")
+    if ap["last_run"]:
+        lines.append(f"🕒 Last post: {ui.ago(ap['last_run'])}")
+    lines.append(
+        "\n<i>Add videos to the pool once. Every interval the bot takes the next videos from the pool "
+        "and uploads each one to all selected accounts with the caption above.</i>"
+    )
+    rows = [[Btn("⏹ Stop Auto Post", callback_data="ap:stop")] if on
+            else [Btn("▶️ Start Auto Post", callback_data="ap:start")]]
+    rows.append([Btn("⏰ Interval", callback_data="ap:int"), Btn("🎬 Videos/Post", callback_data="ap:cnt")])
+    rows.append([Btn("👤 Accounts", callback_data="ap:acc:0"), Btn("📝 Caption", callback_data="ap:cap")])
+    rows.append([Btn("➕ Add Videos", callback_data="ap:pool")]
+                + ([Btn("🗑 Clear Pool", callback_data="ap:clear")] if pool else []))
+    rows.append([Btn("🔄 Refresh", callback_data="ap"), home_btn()])
+    return "\n".join(lines), Kb(rows)
+
+
+@app.on_message(filters.private & filters.command("autopost"))
+async def cmd_autopost(_, m: Message):
+    db.touch_user(m.from_user.id, m.from_user.first_name or "")
+    text, kb = ap_view(m.from_user.id)
+    await m.reply_text(text, reply_markup=kb, disable_web_page_preview=True)
+
+
+@app.on_callback_query(filters.regex(r"^ap$"))
+async def cb_ap(_, q: CallbackQuery):
+    STATE.pop(q.from_user.id, None)
+    await q.answer()
+    text, kb = ap_view(q.from_user.id)
+    await safe_edit(q.message, text, kb)
+
+
+@app.on_callback_query(filters.regex(r"^ap:(start|stop|int|cnt|cap|pool|clear|clearok|capnone|caplast|pooldone)$"))
+async def cb_ap_action(_, q: CallbackQuery):
+    uid = q.from_user.id
+    action = q.matches[0].group(1)
+    ap = db.get_autopilot(uid)
+
+    if action == "start":
+        if not ap["accounts"]:
+            await q.answer("⚠️ Select accounts first (👤 Accounts)", show_alert=True)
+            return
+        db.update_autopilot(uid, enabled=1, next_run=int(time.time()), empty_alerted=0)
+        await q.answer("▶️ Auto Post started — first post goes out now", show_alert=True)
+    elif action == "stop":
+        db.update_autopilot(uid, enabled=0)
+        await q.answer("⏹ Auto Post stopped", show_alert=True)
+    elif action == "int":
+        await q.answer()
+        rows, row = [], []
+        for mins in AP_INTERVALS:
+            mark = "✅ " if mins == ap["interval_min"] else ""
+            row.append(Btn(f"{mark}{_every(mins)}", callback_data=f"ap:setint:{mins}"))
+            if len(row) == 3:
+                rows.append(row); row = []
+        if row:
+            rows.append(row)
+        rows.append([Btn("✍️ Custom (hours)", callback_data="ap:setint:custom")])
+        rows.append([Btn("⬅️ Back", callback_data="ap")])
+        await safe_edit(q.message, ui.title("⏰", "INTERVAL") + "\nHow often should the bot post?", Kb(rows))
+        return
+    elif action == "cnt":
+        await q.answer()
+        row = [Btn(("✅ " if n == ap["per_run"] else "") + str(n), callback_data=f"ap:setcnt:{n}")
+               for n in AP_COUNTS]
+        rows = [row[:3], row[3:], [Btn("✍️ Custom", callback_data="ap:setcnt:custom")],
+                [Btn("⬅️ Back", callback_data="ap")]]
+        await safe_edit(q.message, ui.title("🎬", "VIDEOS PER POST") +
+                        "\nHow many videos should be uploaded each time?\n"
+                        "<i>Each video goes to every selected account.</i>", Kb(rows))
+        return
+    elif action == "cap":
+        await q.answer()
+        STATE[uid] = {"step": "ap_caption"}
+        last = db.get_last_caption(uid)
+        rows = []
+        if last:
+            rows.append([Btn("♻️ Use Last Caption", callback_data="ap:caplast")])
+        rows.append([Btn("⏭ No Caption", callback_data="ap:capnone")])
+        rows.append([Btn("⬅️ Back", callback_data="ap")])
+        await safe_edit(q.message, ui.title("📝", "AUTO POST CAPTION") +
+                        "\n✍️ Type and send the caption to use on every auto-posted video 👇", Kb(rows))
+        return
+    elif action in ("caplast", "capnone"):
+        STATE.pop(uid, None)
+        db.update_autopilot(uid, caption=(db.get_last_caption(uid) or "") if action == "caplast" else "")
+        await q.answer("✅ Caption saved")
+    elif action == "pool":
+        await q.answer()
+        STATE[uid] = {"step": "ap_pool"}
+        POOL_PANEL[uid] = {"msg": q.message, "added": 0, "pending": 0, "failed": 0, "task": None}
+        await safe_edit(q.message, _pool_text(uid), _pool_kb())
+        return
+    elif action == "pooldone":
+        p = POOL_PANEL.get(uid)
+        if p and p["pending"]:
+            await q.answer(f"⏳ {p['pending']} videos are still processing — wait a moment", show_alert=True)
+            return
+        STATE.pop(uid, None)
+        POOL_PANEL.pop(uid, None)
+        await q.answer("✅ Saved to pool")
+    elif action == "clear":
+        await q.answer()
+        await safe_edit(q.message, f"🗑 Remove all <b>{db.pool_count(uid)}</b> unused videos from the pool?",
+                        Kb([[Btn("✅ Yes, Clear", callback_data="ap:clearok"), Btn("❌ No", callback_data="ap")]]))
+        return
+    elif action == "clearok":
+        for v in db.clear_pool(uid):
+            for p in (v["path"], v["thumb"]):
+                if p:
+                    Path(p).unlink(missing_ok=True)
+        await q.answer("🗑 Pool cleared")
+    text, kb = ap_view(uid)
+    await safe_edit(q.message, text, kb)
+
+
+@app.on_callback_query(filters.regex(r"^ap:(setint|setcnt):(\d+|custom)$"))
+async def cb_ap_set(_, q: CallbackQuery):
+    uid = q.from_user.id
+    kind, val = q.matches[0].group(1), q.matches[0].group(2)
+    if val == "custom":
+        await q.answer()
+        if kind == "setint":
+            STATE[uid] = {"step": "ap_interval"}
+            await send(uid, "⏰ Send the interval in <b>hours</b> (e.g. <code>5</code> or <code>1.5</code>):")
+        else:
+            STATE[uid] = {"step": "ap_count"}
+            await send(uid, "🎬 Send how many videos per post (e.g. <code>7</code>):")
+        return
+    ap = db.get_autopilot(uid)
+    if kind == "setint":
+        mins = int(val)
+        fields = {"interval_min": mins}
+        if ap["enabled"]:
+            base = ap["last_run"] or int(time.time())
+            fields["next_run"] = max(int(time.time()), base + mins * 60)
+        db.update_autopilot(uid, **fields)
+        await q.answer(f"✅ Every {_every(mins)}")
+    else:
+        db.update_autopilot(uid, per_run=int(val))
+        await q.answer(f"✅ {val} videos per post")
+    text, kb = ap_view(uid)
+    await safe_edit(q.message, text, kb)
+
+
+async def ap_text_input(uid: int, step: str, m: Message):
+    ap = db.get_autopilot(uid)
+    if step == "ap_caption":
+        db.update_autopilot(uid, caption=m.text)
+        db.set_last_caption(uid, m.text)
+    elif step == "ap_interval":
+        try:
+            hours = float(m.text.replace(",", ".").lower().replace("h", "").strip())
+            assert 0.25 <= hours <= 168
+        except Exception:  # noqa: BLE001
+            await m.reply_text("⚠️ Send a number of hours between 0.25 and 168, e.g. <code>5</code>")
+            return
+        mins = int(round(hours * 60))
+        fields = {"interval_min": mins}
+        if ap["enabled"]:
+            base = ap["last_run"] or int(time.time())
+            fields["next_run"] = max(int(time.time()), base + mins * 60)
+        db.update_autopilot(uid, **fields)
+    elif step == "ap_count":
+        try:
+            n = int(m.text.strip())
+            assert 1 <= n <= 100
+        except Exception:  # noqa: BLE001
+            await m.reply_text("⚠️ Send a number between 1 and 100")
+            return
+        db.update_autopilot(uid, per_run=n)
+    STATE.pop(uid, None)
+    text, kb = ap_view(uid)
+    await m.reply_text("✅ Saved\n\n" + text, reply_markup=kb, disable_web_page_preview=True)
+
+
+@app.on_callback_query(filters.regex(r"^ap:acc:(t|p|all|none|save)?:?(\d+)?$"))
+async def cb_ap_accounts(_, q: CallbackQuery):
+    uid = q.from_user.id
+    action, arg = q.matches[0].group(1), q.matches[0].group(2)
+    ap = db.get_autopilot(uid)
+    sel = set(ap["accounts"])
+    accs = db.list_accounts(uid)
+    page = 0
+    if action == "t":
+        sel ^= {int(arg)}
+    elif action == "p":
+        page = int(arg)
+    elif action == "all":
+        sel = {a["id"] for a in accs}
+    elif action == "none":
+        sel = set()
+    elif action is None and arg:
+        page = int(arg)
+    db.update_autopilot(uid, accounts=list(sel))
+    if action == "save":
+        await q.answer(f"✅ {len(sel)} accounts saved")
+        text, kb = ap_view(uid)
+        await safe_edit(q.message, text, kb)
+        return
+    await q.answer()
+    if action == "t":
+        page = next((i // PAGE for i, a in enumerate(accs) if a["id"] == int(arg)), 0)
+    text = (ui.title("👤", "AUTO POST ACCOUNTS") +
+            f"\n✅ Selected: <b>{len(sel)}</b> / {len(accs)}\n\nTick the accounts Auto Post should upload to.")
+    rows = []
+    chunk = accs[page * PAGE:(page + 1) * PAGE]
+    for i in range(0, len(chunk), 2):
+        rows.append([Btn(f"{'✅' if a['id'] in sel else '⬜'} @{a['ig_username']}"
+                         + (" 🔴" if a["status"] == "needs_login" else ""),
+                         callback_data=f"ap:acc:t:{a['id']}") for a in chunk[i:i + 2]])
+    nav = pager("ap:acc:p", page, len(accs))
+    if nav:
+        rows.append(nav)
+    rows.append([Btn("☑️ Select All", callback_data="ap:acc:all:0"),
+                 Btn("✖️ Clear", callback_data="ap:acc:none:0")])
+    rows.append([Btn(f"✅ Save ({len(sel)})", callback_data="ap:acc:save:0")])
+    await safe_edit(q.message, text, Kb(rows))
+
+
+def _pool_text(uid: int) -> str:
+    p = POOL_PANEL.get(uid, {})
+    lines = [
+        ui.title("➕", "ADD VIDEOS TO POOL"),
+        "📤 Send as many videos as you like (send as <b>File</b> for best quality).",
+        "",
+        f"📦 Total in pool: <b>{db.pool_count(uid)}</b>",
+    ]
+    if p.get("added"):
+        lines.append(f"✅ Added now: <b>{p['added']}</b>")
+    if p.get("pending"):
+        lines.append(f"⏳ Processing: <b>{p['pending']}</b>")
+    if p.get("failed"):
+        lines.append(f"❌ Failed: <b>{p['failed']}</b>")
+    lines.append("\nTap ✅ Done Adding when finished.")
+    return "\n".join(lines)
+
+
+def _pool_kb():
+    return Kb([[Btn("✅ Done Adding", callback_data="ap:pooldone")]])
+
+
+def _pool_redraw(uid: int, resend: bool):
+    p = POOL_PANEL.get(uid)
+    if not p:
+        return
+    if p["task"] and not p["task"].done():
+        p["task"].cancel()
+        resend = True
+
+    async def later():
+        await asyncio.sleep(1.5)
+        if uid not in POOL_PANEL:
+            return
+        if resend:
+            old = p["msg"]
+            p["msg"] = await send(uid, _pool_text(uid), _pool_kb())
+            await _try_delete(old)
+        else:
+            await safe_edit(p["msg"], _pool_text(uid), _pool_kb())
+
+    p["task"] = asyncio.create_task(later())
+
+
+async def ap_add_pool_video(uid: int, m: Message):
+    p = POOL_PANEL.setdefault(uid, {"msg": None, "added": 0, "pending": 0, "failed": 0, "task": None})
+    folder = MEDIA_DIR / f"pool{uid}"
+    folder.mkdir(parents=True, exist_ok=True)
+    p["pending"] += 1
+    if p["msg"] is None:
+        p["msg"] = await send(uid, _pool_text(uid), _pool_kb())
+    _pool_redraw(uid, resend=True)
+    try:
+        video, thumb = await _download_and_prepare(m, folder, next(POOL_IDX))
+        db.add_pool_video(uid, video, thumb)
+        db.update_autopilot(uid, empty_alerted=0)
+        p["added"] += 1
+    except Exception as e:  # noqa: BLE001
+        log.warning("pool video failed: %r", e)
+        p["failed"] += 1
+    finally:
+        p["pending"] -= 1
+    _pool_redraw(uid, resend=False)
+
+
+async def autopilot_loop():
+    """हर 30 सेकंड: जिनका टाइम आ गया उनके लिए pool से वीडियो लेकर batch बनाता है।"""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            for ap in db.due_autopilots():
+                await _autopilot_run(ap)
+        except Exception:  # noqa: BLE001
+            log.exception("autopilot loop error")
+
+
+async def _autopilot_run(ap: dict):
+    uid = ap["tg_id"]
+    now_ = int(time.time())
+    interval = ap["interval_min"] * 60
+    # अगली बार का समय (बॉट बंद रहा हो तो भी आगे का ही समय)
+    nxt = ap["next_run"] + interval
+    if nxt <= now_:
+        nxt = now_ + interval
+
+    if not ap["accounts"]:
+        db.update_autopilot(uid, next_run=nxt)
+        await send(uid, "⚠️ <b>Auto Post</b>: no accounts selected — skipped this post.",
+                   Kb([[Btn("🤖 Auto Post", callback_data="ap")]]))
+        return
+    vids = db.take_pool_videos(uid, ap["per_run"])
+    vids = [v for v in vids if v["path"] and Path(v["path"]).exists()]
+    if not vids:
+        db.update_autopilot(uid, next_run=nxt)
+        if not ap["empty_alerted"]:
+            db.update_autopilot(uid, empty_alerted=1)
+            await send(uid, ui.title("📭", "AUTO POST POOL EMPTY") +
+                       "\nNo videos left to post. Add more videos — Auto Post keeps running and will "
+                       f"post them at the next slot ({_when(nxt)}).",
+                       Kb([[Btn("➕ Add Videos", callback_data="ap:pool")],
+                           [Btn("🤖 Auto Post", callback_data="ap")]]))
+        return
+
+    caption = ap["caption"] or ""
+    batch_id = db.create_batch(uid, caption, [(v["path"], v["thumb"]) for v in vids], ap["accounts"])
+    db.mark_pool_used([v["id"] for v in vids], batch_id)
+    db.update_autopilot(uid, next_run=nxt, last_run=now_)
+    text, kb = batch_view(batch_id)
+    left = db.pool_count(uid)
+    note = (f"\n\n🤖 <b>Auto Post</b> · next post {_when(nxt)} · 📦 {left} videos left in pool")
+    msg = await send(uid, text + note, kb)
+    db.set_batch_message(batch_id, msg.chat.id, msg.id)
+    log.info("autopost user=%s batch #%s: %s videos × %s accounts", uid, batch_id, len(vids), len(ap["accounts"]))
+
 # ═════════════════════════ start ═════════════════════════
 
 async def main():
@@ -1328,6 +1715,7 @@ async def main():
         await app.set_bot_commands([
             BotCommand("start", "🏠 Main menu"),
             BotCommand("upload", "🚀 New upload"),
+            BotCommand("autopost", "🤖 Auto Post (scheduled uploads)"),
             BotCommand("dashboard", "📊 Views dashboard"),
             BotCommand("accounts", "👤 Accounts"),
             BotCommand("session", "🍪 Add account with Session ID"),
@@ -1343,6 +1731,7 @@ async def main():
     asyncio.create_task(worker_loop())
     asyncio.create_task(status_loop())
     asyncio.create_task(cleanup_loop())
+    asyncio.create_task(autopilot_loop())
     log.info("Bot started: @%s | gap=%ss parallel=%s", me.username, UPLOAD_GAP_SECONDS, MAX_PARALLEL_UPLOADS)
     await idle()
     await app.stop()

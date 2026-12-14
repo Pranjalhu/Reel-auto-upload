@@ -543,3 +543,118 @@ def bot_reel_codes(account_id: int) -> list[str]:
             "SELECT code FROM reels WHERE account_id=? AND from_bot=1", (account_id,)
         ).fetchall()
     return [r["code"] for r in rows]
+
+
+# ───────────────────────── Auto Post (autopilot) ─────────────────────────
+
+def _init_autopilot(con) -> None:
+    con.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS autopilot (
+            tg_id INTEGER PRIMARY KEY,
+            enabled INTEGER DEFAULT 0,
+            interval_min INTEGER DEFAULT 300,
+            per_run INTEGER DEFAULT 1,
+            caption TEXT DEFAULT '',
+            accounts TEXT DEFAULT '[]',
+            next_run INTEGER DEFAULT 0,
+            last_run INTEGER,
+            empty_alerted INTEGER DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS pool_videos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tg_id INTEGER NOT NULL,
+            path TEXT,
+            thumb TEXT,
+            added INTEGER,
+            used INTEGER DEFAULT 0,
+            batch_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_pool ON pool_videos(tg_id, used, id);
+        """
+    )
+
+
+def get_autopilot(tg_id: int) -> dict:
+    with _conn() as con:
+        _init_autopilot(con)
+        row = con.execute("SELECT * FROM autopilot WHERE tg_id=?", (tg_id,)).fetchone()
+        if not row:
+            con.execute(
+                "INSERT INTO autopilot(tg_id, accounts) VALUES(?,?)",
+                (tg_id, json.dumps(get_selected(tg_id))),
+            )
+            row = con.execute("SELECT * FROM autopilot WHERE tg_id=?", (tg_id,)).fetchone()
+    d = dict(row)
+    valid = {a["id"] for a in list_accounts(tg_id)}
+    d["accounts"] = [i for i in json.loads(d["accounts"] or "[]") if i in valid]
+    return d
+
+
+def update_autopilot(tg_id: int, **fields) -> None:
+    get_autopilot(tg_id)
+    if "accounts" in fields:
+        fields["accounts"] = json.dumps(sorted(set(fields["accounts"])))
+    keys = ", ".join(f"{k}=?" for k in fields)
+    with _conn() as con:
+        con.execute(f"UPDATE autopilot SET {keys} WHERE tg_id=?", (*fields.values(), tg_id))
+
+
+def due_autopilots() -> list[dict]:
+    with _conn() as con:
+        _init_autopilot(con)
+        rows = con.execute(
+            "SELECT tg_id FROM autopilot WHERE enabled=1 AND next_run<=?", (now(),)
+        ).fetchall()
+    return [get_autopilot(r["tg_id"]) for r in rows]
+
+
+def add_pool_video(tg_id: int, path: str, thumb: str) -> int:
+    with _conn() as con:
+        _init_autopilot(con)
+        return con.execute(
+            "INSERT INTO pool_videos(tg_id, path, thumb, added) VALUES(?,?,?,?)",
+            (tg_id, path, thumb, now()),
+        ).lastrowid
+
+
+def pool_count(tg_id: int) -> int:
+    with _conn() as con:
+        _init_autopilot(con)
+        return con.execute(
+            "SELECT COUNT(*) c FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,)
+        ).fetchone()["c"]
+
+
+def take_pool_videos(tg_id: int, n: int) -> list[dict]:
+    with _conn() as con:
+        rows = con.execute(
+            "SELECT * FROM pool_videos WHERE tg_id=? AND used=0 ORDER BY id LIMIT ?", (tg_id, n)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def mark_pool_used(ids: list[int], batch_id: int) -> None:
+    with _conn() as con:
+        con.executemany(
+            "UPDATE pool_videos SET used=1, batch_id=? WHERE id=?", [(batch_id, i) for i in ids]
+        )
+
+
+def clear_pool(tg_id: int) -> list[dict]:
+    """बिना इस्तेमाल हुई pool वीडियो हटाता है, उनकी फ़ाइलें लौटाता है (डिलीट करने के लिए)।"""
+    with _conn() as con:
+        _init_autopilot(con)
+        rows = con.execute(
+            "SELECT * FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,)
+        ).fetchall()
+        con.execute("DELETE FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,))
+    return [dict(r) for r in rows]
+
+
+def is_auto_batch(batch_id: int) -> bool:
+    with _conn() as con:
+        _init_autopilot(con)
+        return con.execute(
+            "SELECT 1 FROM pool_videos WHERE batch_id=? LIMIT 1", (batch_id,)
+        ).fetchone() is not None
