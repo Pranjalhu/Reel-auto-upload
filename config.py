@@ -42,6 +42,9 @@ MAX_PARALLEL_UPLOADS = max(1, int(os.environ.get("MAX_PARALLEL_UPLOADS", "3")))
 # एक ही अकाउंट पर दो अपलोड के बीच का गैप (सेकंड)
 UPLOAD_GAP_SECONDS = max(10, int(os.environ.get("UPLOAD_GAP_SECONDS", "60")))
 
+# बॉट में दिखने वाला समय किस टाइमज़ोन में हो (VPS चाहे किसी भी देश का हो)
+TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata").strip() or "Asia/Kolkata"
+
 # फेल होने पर कितनी बार दोबारा कोशिश
 MAX_ATTEMPTS = int(os.environ.get("MAX_ATTEMPTS", "6"))
 

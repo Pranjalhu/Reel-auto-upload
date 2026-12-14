@@ -1336,7 +1336,7 @@ def _every(minutes: int) -> str:
 
 def _when(ts: int) -> str:
     left = int(ts) - int(time.time())
-    clock = time.strftime("%d %b, %I:%M %p", time.localtime(int(ts)))
+    clock = ui.local(ts).strftime("%d %b, %I:%M %p")
     if left <= 60:
         return f"now ({clock})"
     return f"in {ui.duration(left).lstrip('~')} ({clock})"

@@ -1,6 +1,20 @@
 """दिखावट: स्टाइलिश फ़ॉन्ट, नंबर फ़ॉर्मेट, प्रोग्रेस बार, समय।"""
 import html
 import time
+from datetime import datetime, timedelta, timezone
+
+from config import TIMEZONE
+
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo(TIMEZONE)
+except Exception:  # noqa: BLE001  (tzdata न हो तो भारत का समय)
+    TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def local(ts) -> datetime:
+    """timestamp → यूज़र के टाइमज़ोन (डिफ़ॉल्ट भारत) का समय।"""
+    return datetime.fromtimestamp(int(ts), TZ)
 
 LINE = "━━━━━━━━━━━━━━━━━━"
 THIN = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈"
@@ -66,7 +80,7 @@ def ago(ts) -> str:
 def date(ts) -> str:
     if not ts:
         return "—"
-    return time.strftime("%d %b", time.localtime(int(ts)))
+    return local(ts).strftime("%d %b")
 
 
 def duration(seconds: int) -> str:
