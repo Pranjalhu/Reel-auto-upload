@@ -981,7 +981,7 @@ async def cleanup_loop():
         try:
             for v in db.videos_to_clean() + db.old_failed_videos(int(time.time()) - 3 * 86400):
                 for p in (v["path"], v["thumb"]):
-                    if p:
+                    if p and not db.is_pool_file(p):   # Auto Post की वीडियो loop में दोबारा चलेंगी
                         Path(p).unlink(missing_ok=True)
                 db.mark_video_cleaned(v["id"])
             # खाली batch फ़ोल्डर हटाना
@@ -1345,7 +1345,6 @@ def _when(ts: int) -> str:
 def ap_view(uid: int):
     ap = db.get_autopilot(uid)
     pool = db.pool_count(uid)
-    runs_left = -(-pool // max(1, ap["per_run"]))
     cap = (ap["caption"] or "").strip()
     cap_prev = cap if len(cap) <= 150 else cap[:147] + "..."
     on = bool(ap["enabled"])
@@ -1356,7 +1355,7 @@ def ap_view(uid: int):
         f"⏰ Every: <b>{_every(ap['interval_min'])}</b>",
         f"🎬 Videos per post: <b>{ap['per_run']}</b>",
         f"👤 Accounts: <b>{len(ap['accounts'])}</b>",
-        f"📦 Videos in pool: <b>{pool}</b>" + (f"  (≈ {runs_left} posts left)" if pool else ""),
+        f"📦 Videos in pool: <b>{pool}</b>" + ("  🔁 <i>repeat in a loop</i>" if pool else ""),
         f"📝 Caption:\n<blockquote>{esc(cap_prev) if cap else '<i>(no caption)</i>'}</blockquote>",
     ]
     if on:
@@ -1366,8 +1365,9 @@ def ap_view(uid: int):
     if ap["last_run"]:
         lines.append(f"🕒 Last post: {ui.ago(ap['last_run'])}")
     lines.append(
-        "\n<i>Add videos to the pool once. Every interval the bot takes the next videos from the pool "
-        "and uploads each one to all selected accounts with the caption above.</i>"
+        "\n<i>Add videos to the pool once. Every interval the bot posts the next videos from the pool "
+        "to all selected accounts with the caption above. When it reaches the end it starts again "
+        "from the first video — so the same videos keep posting until you tap ⏹ Stop.</i>"
     )
     rows = [[Btn("⏹ Stop Auto Post", callback_data="ap:stop")] if on
             else [Btn("▶️ Start Auto Post", callback_data="ap:start")]]
@@ -1465,7 +1465,7 @@ async def cb_ap_action(_, q: CallbackQuery):
         await q.answer("✅ Saved to pool")
     elif action == "clear":
         await q.answer()
-        await safe_edit(q.message, f"🗑 Remove all <b>{db.pool_count(uid)}</b> unused videos from the pool?",
+        await safe_edit(q.message, f"🗑 Remove all <b>{db.pool_count(uid)}</b> videos from the pool?",
                         Kb([[Btn("✅ Yes, Clear", callback_data="ap:clearok"), Btn("❌ No", callback_data="ap")]]))
         return
     elif action == "clearok":
@@ -1672,14 +1672,14 @@ async def _autopilot_run(ap: dict):
         await send(uid, "⚠️ <b>Auto Post</b>: no accounts selected — skipped this post.",
                    Kb([[Btn("🤖 Auto Post", callback_data="ap")]]))
         return
-    vids = db.take_pool_videos(uid, ap["per_run"])
+    vids = db.take_pool_videos(uid, ap["per_run"], ap.get("cursor") or 0)
     vids = [v for v in vids if v["path"] and Path(v["path"]).exists()]
     if not vids:
         db.update_autopilot(uid, next_run=nxt)
         if not ap["empty_alerted"]:
             db.update_autopilot(uid, empty_alerted=1)
             await send(uid, ui.title("📭", "AUTO POST POOL EMPTY") +
-                       "\nNo videos left to post. Add more videos — Auto Post keeps running and will "
+                       "\nThere are no videos in the pool. Add videos — Auto Post keeps running and will "
                        f"post them at the next slot ({_when(nxt)}).",
                        Kb([[Btn("➕ Add Videos", callback_data="ap:pool")],
                            [Btn("🤖 Auto Post", callback_data="ap")]]))
@@ -1687,11 +1687,11 @@ async def _autopilot_run(ap: dict):
 
     caption = ap["caption"] or ""
     batch_id = db.create_batch(uid, caption, [(v["path"], v["thumb"]) for v in vids], ap["accounts"])
-    db.mark_pool_used([v["id"] for v in vids], batch_id)
-    db.update_autopilot(uid, next_run=nxt, last_run=now_)
+    db.mark_auto_batch(batch_id)
+    db.update_autopilot(uid, next_run=nxt, last_run=now_, cursor=vids[-1]["id"])
     text, kb = batch_view(batch_id)
     left = db.pool_count(uid)
-    note = (f"\n\n🤖 <b>Auto Post</b> · next post {_when(nxt)} · 📦 {left} videos left in pool")
+    note = (f"\n\n🤖 <b>Auto Post</b> · next post {_when(nxt)} · 📦 {left} videos in loop")
     msg = await send(uid, text + note, kb)
     db.set_batch_message(batch_id, msg.chat.id, msg.id)
     log.info("autopost user=%s batch #%s: %s videos × %s accounts", uid, batch_id, len(vids), len(ap["accounts"]))

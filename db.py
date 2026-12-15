@@ -573,6 +573,7 @@ def _init_autopilot(con) -> None:
         CREATE INDEX IF NOT EXISTS idx_pool ON pool_videos(tg_id, used, id);
         """
     )
+    _add_column(con, "autopilot", "cursor", "INTEGER DEFAULT 0")
 
 
 def get_autopilot(tg_id: int) -> dict:
@@ -618,27 +619,52 @@ def add_pool_video(tg_id: int, path: str, thumb: str) -> int:
         ).lastrowid
 
 
+def _prune_pool(con, tg_id: int) -> None:
+    """जिन pool वीडियो की फ़ाइल डिस्क पर नहीं है, उन्हें हटाना (पुराने वर्ज़न में पोस्ट के बाद फ़ाइल डिलीट होती थी)।"""
+    import os
+    rows = con.execute("SELECT id, path FROM pool_videos WHERE tg_id=?", (tg_id,)).fetchall()
+    gone = [r["id"] for r in rows if not r["path"] or not os.path.exists(r["path"])]
+    if gone:
+        con.executemany("DELETE FROM pool_videos WHERE id=?", [(i,) for i in gone])
+
+
 def pool_count(tg_id: int) -> int:
     with _conn() as con:
         _init_autopilot(con)
+        _prune_pool(con, tg_id)
         return con.execute(
-            "SELECT COUNT(*) c FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,)
+            "SELECT COUNT(*) c FROM pool_videos WHERE tg_id=?", (tg_id,)
         ).fetchone()["c"]
 
 
-def take_pool_videos(tg_id: int, n: int) -> list[dict]:
+def take_pool_videos(tg_id: int, n: int, cursor: int) -> list[dict]:
+    """Loop में अगली n वीडियो: cursor के बाद वाली, खत्म हो जाएँ तो फिर शुरू से (वीडियो कभी खत्म नहीं होतीं)।"""
     with _conn() as con:
-        rows = con.execute(
-            "SELECT * FROM pool_videos WHERE tg_id=? AND used=0 ORDER BY id LIMIT ?", (tg_id, n)
-        ).fetchall()
-    return [dict(r) for r in rows]
+        _init_autopilot(con)
+        _prune_pool(con, tg_id)
+        rows = [dict(r) for r in con.execute(
+            "SELECT * FROM pool_videos WHERE tg_id=? ORDER BY id", (tg_id,)
+        ).fetchall()]
+    if not rows:
+        return []
+    start = next((i for i, r in enumerate(rows) if r["id"] > cursor), 0)
+    ordered = rows[start:] + rows[:start]
+    return ordered[:max(1, n)]
 
 
-def mark_pool_used(ids: list[int], batch_id: int) -> None:
+def is_pool_file(path: str) -> bool:
+    """ये फ़ाइल Auto Post pool की है? (तो अपलोड के बाद भी डिलीट नहीं करनी)"""
     with _conn() as con:
-        con.executemany(
-            "UPDATE pool_videos SET used=1, batch_id=? WHERE id=?", [(batch_id, i) for i in ids]
-        )
+        _init_autopilot(con)
+        return con.execute(
+            "SELECT 1 FROM pool_videos WHERE path=? OR thumb=? LIMIT 1", (path, path)
+        ).fetchone() is not None
+
+
+def mark_auto_batch(batch_id: int) -> None:
+    with _conn() as con:
+        _add_column(con, "batches", "auto", "INTEGER DEFAULT 0")
+        con.execute("UPDATE batches SET auto=1 WHERE id=?", (batch_id,))
 
 
 def clear_pool(tg_id: int) -> list[dict]:
@@ -646,15 +672,19 @@ def clear_pool(tg_id: int) -> list[dict]:
     with _conn() as con:
         _init_autopilot(con)
         rows = con.execute(
-            "SELECT * FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,)
+            "SELECT * FROM pool_videos WHERE tg_id=?", (tg_id,)
         ).fetchall()
-        con.execute("DELETE FROM pool_videos WHERE tg_id=? AND used=0", (tg_id,))
+        con.execute("DELETE FROM pool_videos WHERE tg_id=?", (tg_id,))
     return [dict(r) for r in rows]
 
 
 def is_auto_batch(batch_id: int) -> bool:
     with _conn() as con:
         _init_autopilot(con)
+        _add_column(con, "batches", "auto", "INTEGER DEFAULT 0")
+        row = con.execute("SELECT auto FROM batches WHERE id=?", (batch_id,)).fetchone()
+        if row and row["auto"]:
+            return True
         return con.execute(
             "SELECT 1 FROM pool_videos WHERE batch_id=? LIMIT 1", (batch_id,)
         ).fetchone() is not None
